@@ -5970,3 +5970,106 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 }
 .routine-table { min-width: max-content; }
 .routine-table-grid { display: grid; align-items: center; gap: calc(var(--spacing) * 3); }
+/* ── Agent floor: the dashboard's isometric view of the agents ─────────────
+   A plane tilted back and turned 45°. Each agent is a pad (top face plus the
+   two faces that look at the viewer) with its character standing on it,
+   turned back to face the screen. Geometry comes from AgentFloor.tsx as custom
+   properties. No element between the stage and a face may flatten the 3D
+   context (no opacity, filter or overflow there). */
+.agent-floor-scene { position: absolute; left: 50%; top: 0; transform-origin: top center; }
+.agent-floor-stage {
+  position: absolute;
+  transform: rotateX(var(--agent-floor-tilt)) rotateZ(-45deg);
+  transform-style: preserve-3d;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in oklab, var(--muted) 50%, transparent);
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--border) 70%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--border) 70%, transparent) 1px, transparent 1px);
+  background-size: var(--agent-floor-pitch) var(--agent-floor-pitch);
+}
+.agent-floor-pad {
+  position: absolute;
+  display: block;
+  left: calc(var(--pad-col) * var(--agent-floor-pitch) + (var(--agent-floor-pitch) - var(--agent-floor-pad)) / 2);
+  top: calc(var(--pad-row) * var(--agent-floor-pitch) + (var(--agent-floor-pitch) - var(--agent-floor-pad)) / 2);
+  width: var(--agent-floor-pad);
+  height: var(--agent-floor-pad);
+  transform-style: preserve-3d;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
+  outline: none;
+}
+.agent-floor-pad:is(:hover, :focus-visible) { transform: translateZ(8px); }
+.agent-floor-face { position: absolute; }
+.agent-floor-top {
+  inset: 0;
+  transform: translateZ(var(--pad-rise));
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--pad-color) 24%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pad-color) 60%, var(--border));
+}
+.agent-floor-pad:focus-visible .agent-floor-top { box-shadow: inset 0 0 0 2px var(--ring); }
+.agent-floor-front {
+  left: 0;
+  top: 100%;
+  width: 100%;
+  height: var(--pad-rise);
+  transform-origin: top;
+  transform: rotateX(90deg);
+  background: color-mix(in oklab, var(--pad-color) 40%, var(--card));
+}
+.agent-floor-left {
+  right: 100%;
+  top: 0;
+  width: var(--pad-rise);
+  height: 100%;
+  transform-origin: right;
+  transform: rotateY(90deg);
+  background: color-mix(in oklab, var(--pad-color) 55%, var(--card));
+}
+.agent-floor-figure {
+  position: absolute;
+  left: 42%;
+  bottom: 42%;
+  display: flex;
+  justify-content: center;
+  width: var(--agent-floor-pad);
+  margin-left: calc(var(--agent-floor-pad) / -2);
+  transform-origin: 50% 100%;
+  transform: translateZ(var(--pad-rise)) rotateZ(45deg) rotateX(calc(-1 * var(--agent-floor-tilt)));
+}
+/* Flat overlay above the scene, placed by projectAgentFloorPoint. */
+.agent-floor-label {
+  position: absolute;
+  translate: -50% -100%;
+  max-width: calc(var(--spacing) * 40);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+  background: var(--foreground);
+  padding: 0 calc(var(--spacing) * 1.5);
+  color: var(--background);
+  font-size: var(--text-nano);
+  font-weight: var(--font-weight-medium);
+  line-height: calc(var(--spacing) * 4);
+  pointer-events: none;
+}
+/* The pulse stays inside the pad: a ring that grew past it crossed the neighbours. */
+.agent-floor-pad[data-state="running"] .agent-floor-top::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--pad-color);
+  animation: agent-floor-pulse 1.6s var(--motion-ease-standard) infinite alternate;
+}
+@keyframes agent-floor-pulse {
+  from { opacity: 0.9; }
+  to { opacity: 0.15; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-floor-pad { transition: none; }
+  .agent-floor-pad[data-state="running"] .agent-floor-top::after { animation: none; }
+}
