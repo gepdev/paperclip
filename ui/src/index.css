@@ -5518,6 +5518,11 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   transform-style: preserve-3d;
   transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
   outline: none;
+  /* A running agent's pad is a button. */
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 .agent-floor-pad:is(:hover, :focus-visible) { transform: translateZ(8px); }
 .agent-floor-face { position: absolute; }
@@ -5575,6 +5580,27 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   line-height: calc(var(--spacing) * 4);
   pointer-events: none;
 }
+/* A task changing hands: a token that travels from one character to the other,
+   flat over the scene. AgentFloor.tsx removes it after the same 1.2s. */
+.agent-floor-handoff {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--spacing) * 2.5);
+  height: calc(var(--spacing) * 2.5);
+  margin: calc(var(--spacing) * -1.25) 0 0 calc(var(--spacing) * -1.25);
+  border-radius: var(--radius-sm);
+  background: var(--status-agent-running);
+  box-shadow: 0 0 0 2px var(--card);
+  pointer-events: none;
+  animation: agent-floor-handoff 1.2s var(--motion-ease-standard) both;
+}
+@keyframes agent-floor-handoff {
+  from { translate: var(--handoff-from-x) var(--handoff-from-y); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  to { translate: var(--handoff-to-x) var(--handoff-to-y); opacity: 0; }
+}
 /* The pulse stays inside the pad: a ring that grew past it crossed the neighbours. */
 .agent-floor-pad[data-state="running"] .agent-floor-top::after {
   content: "";
@@ -5591,4 +5617,5 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 @media (prefers-reduced-motion: reduce) {
   .agent-floor-pad { transition: none; }
   .agent-floor-pad[data-state="running"] .agent-floor-top::after { animation: none; }
+  .agent-floor-handoff { display: none; }
 }

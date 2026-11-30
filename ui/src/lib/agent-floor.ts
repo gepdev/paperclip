@@ -1,4 +1,4 @@
-import type { Agent } from "@paperclipai/shared";
+import type { Agent, CharacterState } from "@paperclipai/shared";
 
 /** What a pad on the agent floor shows, most urgent first. */
 export const AGENT_FLOOR_STATES = ["running", "error", "paused", "idle"] as const;
@@ -14,6 +14,17 @@ export interface AgentFloorPad {
   rise: number;
   /** The task the agent is running now, when it has one. */
   liveIssueId: string | null;
+  /** The agent's live run and whether it is still queued, when the caller knows them. */
+  liveRunId: string | null;
+  liveRunQueued: boolean;
+}
+
+/** A live run as the floor reads it. */
+export interface AgentFloorRun {
+  agentId: string;
+  issueId?: string | null;
+  id?: string;
+  status?: string;
 }
 
 export interface AgentFloorLayout {
@@ -29,6 +40,45 @@ export function agentFloorState(agent: Pick<Agent, "status">, live: boolean): Ag
   if (agent.status === "error") return "error";
   if (agent.status === "paused" || agent.status === "pending_approval") return "paused";
   return "idle";
+}
+
+/**
+ * What the character does: it gets ready while its run is queued, works while
+ * it runs, and shows its result for a moment after a run that did not fail.
+ */
+export function agentFloorPose(pad: Pick<AgentFloorPad, "state" | "liveRunQueued">, justFinished: boolean): CharacterState {
+  if (pad.state === "running") return pad.liveRunQueued ? "thinking" : "working";
+  if (pad.state === "error") return "confused";
+  if (pad.state === "paused") return "sleepy";
+  return justFinished ? "success" : "rest";
+}
+
+/**
+ * What changed between two reads of the live runs: the agents whose run
+ * ended, and the tasks that passed from one agent to another.
+ */
+export function agentFloorChanges(previous: readonly AgentFloorRun[], next: readonly AgentFloorRun[]): {
+  finishedAgentIds: string[];
+  handoffs: { issueId: string; fromAgentId: string; toAgentId: string }[];
+} {
+  const nextAgents = new Set(next.map((run) => run.agentId));
+  const previousAgentByIssue = new Map<string, string>();
+  for (const run of previous) if (run.issueId && !previousAgentByIssue.has(run.issueId)) previousAgentByIssue.set(run.issueId, run.agentId);
+  const handoffs: { issueId: string; fromAgentId: string; toAgentId: string }[] = [];
+  const seen = new Set<string>();
+  for (const run of next) {
+    if (!run.issueId || seen.has(run.issueId)) continue;
+    seen.add(run.issueId);
+    const from = previousAgentByIssue.get(run.issueId);
+    // Only a real change of hands: the task is no longer with the agent that had it.
+    if (from && from !== run.agentId && !next.some((other) => other.issueId === run.issueId && other.agentId === from)) {
+      handoffs.push({ issueId: run.issueId, fromAgentId: from, toAgentId: run.agentId });
+    }
+  }
+  return {
+    finishedAgentIds: [...new Set(previous.map((run) => run.agentId))].filter((agentId) => !nextAgents.has(agentId)),
+    handoffs,
+  };
 }
 
 /** As square as the count allows: seen corner-on, a square floor is a balanced diamond. */
@@ -57,11 +107,15 @@ export function agentFloorCells(cols: number, rows: number): { col: number; row:
  */
 export function layoutAgentFloor<A extends FloorAgent>(
   agents: readonly A[],
-  liveRuns: readonly { agentId: string; issueId?: string | null }[],
+  liveRuns: readonly AgentFloorRun[],
 ): { pads: (Omit<AgentFloorPad, "agent"> & { agent: A })[]; cols: number; rows: number } {
   const liveIssueByAgent = new Map<string, string | null>();
+  const liveRunByAgent = new Map<string, AgentFloorRun>();
   for (const run of liveRuns) {
     if (!liveIssueByAgent.get(run.agentId)) liveIssueByAgent.set(run.agentId, run.issueId ?? null);
+    // A running run tells more about the agent than one still queued behind it.
+    const known = liveRunByAgent.get(run.agentId);
+    if (!known || (known.status === "queued" && run.status !== "queued")) liveRunByAgent.set(run.agentId, run);
   }
   const present = agents.filter((agent) => agent.status !== "terminated");
   const maxSpend = Math.max(0, ...present.map((agent) => agent.spentMonthlyCents ?? 0));
@@ -83,6 +137,8 @@ export function layoutAgentFloor<A extends FloorAgent>(
       row: cells[index]!.row,
       rise: maxSpend > 0 ? Math.sqrt(Math.max(0, agent.spentMonthlyCents ?? 0) / maxSpend) : 0,
       liveIssueId: liveIssueByAgent.get(agent.id) ?? null,
+      liveRunId: liveRunByAgent.get(agent.id)?.id ?? null,
+      liveRunQueued: liveRunByAgent.get(agent.id)?.status === "queued",
     })),
   };
 }

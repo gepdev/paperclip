@@ -500,7 +500,7 @@ export function Dashboard() {
 
           <div className="grid gap-4 xl:grid-cols-5">
             <div className="min-w-0 xl:col-span-3">
-              <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} />
+              <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} companyId={selectedCompanyId} />
             </div>
             <div className="min-w-0 xl:col-span-2">
               <ActiveProjectsPanel projects={projects} issues={issues} liveIssueIds={liveIssueIds} />
