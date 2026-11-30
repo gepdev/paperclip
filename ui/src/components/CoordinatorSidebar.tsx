@@ -9,6 +9,7 @@ import { projectsApi } from "@/api/projects";
 import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useRecentTasks } from "@/hooks/useRecentTasks";
 import { usePinnedNavigation } from "@/hooks/usePinnedNavigation";
+import { starredResourceIds, useResourceMemberships } from "@/hooks/useResourceMemberships";
 import { useDialogActions } from "@/context/DialogContext";
 import { useSidebar } from "@/context/SidebarContext";
 import { queryKeys } from "@/lib/queryKeys";
@@ -125,6 +126,13 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
   const { data: projects } = useQuery({ queryKey: queryKeys.projects.list(companyId!), queryFn: () => projectsApi.list(companyId!), enabled: !!companyId });
   // Only project IDs and visit times are kept in memory. Labels and task lists
   // always come from the authorized API, scoped to the current person/company.
+  const memberships = useResourceMemberships(companyId);
+  // Starred projects keep a fixed place above Recents, so they are not repeated there.
+  const starredProjects = useMemo(() => {
+    const starred = new Set(starredResourceIds(memberships.data, "project"));
+    return (projects ?? []).filter(project => starred.has(project.id))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  }, [memberships.data, projects]);
   const scope = `${companyId}:${userId}`;
   const [projectVisits, setProjectVisits] = useState<{ scope: string; entries: Record<string, number> }>({ scope, entries: {} });
   useEffect(() => {
@@ -140,10 +148,11 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
       const agent = chat.conversationAgentId ? roster.get(chat.conversationAgentId) : null;
       return agent ? [{ kind: "chat" as const, id: chat.id, time: new Date(chat.updatedAt).getTime(), agent }] : [];
     });
-    const projectRows = (projects ?? []).flatMap(project => projectVisits.scope === scope && projectVisits.entries[project.id]
+    const starredIds = new Set(starredProjects.map(project => project.id));
+    const projectRows = (projects ?? []).flatMap(project => projectVisits.scope === scope && projectVisits.entries[project.id] && !starredIds.has(project.id)
       ? [{ kind: "project" as const, id: project.id, time: projectVisits.entries[project.id]!, project }] : []);
     return [...taskRows, ...chatRows, ...projectRows].sort((a, b) => b.time - a.time);
-  }, [agents.data, chats.data, recentTasks, projects, projectVisits, scope]);
+  }, [agents.data, chats.data, recentTasks, projects, projectVisits, scope, starredProjects]);
   const newTaskButton = <Button type="button" variant="ghost" className="design-sidebar-new-task rounded-lg" aria-label="New task" onClick={() => openNewIssue()}>
     <SquarePen aria-hidden />
     <span className={rail ? SIDEBAR_RAIL_HIDDEN_LABEL : "truncate"}>New task</span>
@@ -190,6 +199,9 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
         <PinnedNavigationList key={`${companyId}:${userId}`} items={orderedPins} rail={rail} onReorder={pinnedNavigation.reorder} onUnpin={pinnedNavigation.toggle} />
       </SidebarSection></div>}
       {pinnedNavigation.error && <p role="alert" className="px-4 py-2 text-xs text-destructive">{pinnedNavigation.error}</p>}
+      {!rail && starredProjects.length > 0 && <div className="design-sidebar-starred"><SidebarSection label="Starred projects">
+        {starredProjects.map(project => <ProjectRecent key={project.id} project={project} />)}
+      </SidebarSection></div>}
       {!rail && session.isSuccess && recents.length > 0 && <div className="design-sidebar-recents"><SidebarSection label="Recents">
         <RecentNavigationList>
         {recents.map(item => item.kind === "task"

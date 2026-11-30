@@ -11,7 +11,7 @@ import { queryKeys } from "@/lib/queryKeys";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const fixture = vi.hoisted(() => ({ attention: vi.fn(), summary: vi.fn(), openNewIssue: vi.fn(), pathname: "/COO/issues", collapsed: false, userId: "reviewer", chats: [] as Array<{ isUnreadForMe: boolean }>,
-  recentTasks: [] as Array<Record<string, unknown>>, projects: [] as Array<Record<string, unknown>>, projectTasks: vi.fn(), enableCases: false, agents: [] as Agent[] }));
+  recentTasks: [] as Array<Record<string, unknown>>, projects: [] as Array<Record<string, unknown>>, starredProjectIds: [] as string[], projectTasks: vi.fn(), enableCases: false, agents: [] as Agent[] }));
 vi.mock("@/hooks/useAgentChatNavigation", () => ({ useAgentChatNavigation: () => ({
   companyId: "company", userId: fixture.userId, agents: { data: fixture.agents }, chats: { data: fixture.chats }, session: { isSuccess: true },
 }) }));
@@ -22,6 +22,7 @@ vi.mock("@/context/SidebarContext", () => ({ useSidebar: () => ({ collapsed: fix
 vi.mock("@/api/attention", () => ({ attentionApi: { list: fixture.attention, summary: fixture.summary } }));
 vi.mock("@/api/instanceSettings", () => ({ instanceSettingsApi: { getExperimental: async () => ({ enableCases: fixture.enableCases }) } }));
 vi.mock("@/api/projects", () => ({ projectsApi: { list: async () => fixture.projects } }));
+vi.mock("@/api/resourceMemberships", () => ({ resourceMembershipsApi: { listMine: async () => ({ starredProjectIds: fixture.starredProjectIds }) } }));
 vi.mock("./SidebarCompanyMenu", () => ({ SidebarCompanyMenu: () => null }));
 vi.mock("@/lib/router", () => ({
   useLocation: () => ({ pathname: fixture.pathname, search: "" }),
@@ -46,7 +47,7 @@ function summary(items: AttentionItem[]) {
 let root: Root, container: HTMLDivElement, client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); fixture.collapsed = false; fixture.userId = "reviewer"; fixture.pathname = "/COO/issues";
-  fixture.chats = []; fixture.recentTasks = []; fixture.projects = []; fixture.enableCases = false; fixture.agents = [];
+  fixture.chats = []; fixture.recentTasks = []; fixture.projects = []; fixture.starredProjectIds = []; fixture.enableCases = false; fixture.agents = [];
   fixture.summary.mockResolvedValue(summary([pending("question"), pending("review")]));
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -274,6 +275,22 @@ describe("Coordinator task status glyphs (BUG-07)", () => {
     await renderSidebar();
     expect(glyph("/issues/ONB-1")?.style.color).toBe("var(--status-task-icon-in_queue)");
     expect(glyph("/issues/ONB-1")?.getAttribute("aria-label")).toBe("Blocked · waiting on active sub-task ONB-3");
+  });
+
+  it("lists starred projects by name in their own section and keeps them out of Recents", async () => {
+    fixture.projects = [
+      { id: "project-1", companyId: "company", name: "Zeta", urlKey: "zeta" },
+      { id: "project-2", companyId: "company", name: "Alpha", urlKey: "alpha" },
+      { id: "project-3", companyId: "company", name: "Unstarred", urlKey: "unstarred" },
+    ];
+    fixture.starredProjectIds = ["project-1", "project-2"];
+    fixture.pathname = "/COO/projects/zeta";
+    await renderSidebar();
+    await flush();
+    const starred = container.querySelector(".design-sidebar-starred")!;
+    expect(starred.textContent).toContain("Starred projects");
+    expect([...starred.querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual(["/projects/alpha", "/projects/zeta"]);
+    expect(container.querySelector('[role="region"][aria-label="Recents"]')).toBeNull();
   });
 
   it("shows project tasks with their full status presentation", async () => {
