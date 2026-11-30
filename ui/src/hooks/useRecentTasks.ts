@@ -20,6 +20,17 @@ type RecentTasksUpdatedDetail = {
 };
 
 const RECENT_TASK_ORDER_DEBOUNCE_MS = 1_000;
+/**
+ * Only the latest five tasks are shown and kept fresh. One summaries request
+ * covers them, so a status change reaches the row before the next live event
+ * aborts the refresh: a longer history needed a chain of requests that a busy
+ * company kept cancelling. Older tasks stay in storage, unrefreshed.
+ */
+export const RECENT_TASKS_VISIBLE_LIMIT = 5;
+
+function readVisibleRecentTasks(storageKey: string, companyId: string) {
+  return readRecentTasks(storageKey, companyId).slice(0, RECENT_TASKS_VISIBLE_LIMIT);
+}
 
 export function useRecentTasks({
   companyId,
@@ -35,29 +46,29 @@ export function useRecentTasks({
   const queryClient = useQueryClient();
   const [snapshot, setSnapshot] = useState(() => ({
     storageKey,
-    entries: storageKey && companyId ? readRecentTasks(storageKey, companyId) : [],
+    entries: storageKey && companyId ? readVisibleRecentTasks(storageKey, companyId) : [],
   }));
   // A scope change must not request the previous account's IDs for one render.
   const entries = snapshot.storageKey === storageKey
     ? snapshot.entries
-    : storageKey && companyId ? readRecentTasks(storageKey, companyId) : [];
+    : storageKey && companyId ? readVisibleRecentTasks(storageKey, companyId) : [];
   const setEntries = (next: RecentTaskEntry[]) => setSnapshot({ storageKey, entries: next });
 
   useEffect(() => {
     if (storageKey && companyId) migrateRecentTasks(storageKey, companyId);
-    setEntries(storageKey && companyId ? readRecentTasks(storageKey, companyId) : []);
+    setEntries(storageKey && companyId ? readVisibleRecentTasks(storageKey, companyId) : []);
   }, [companyId, storageKey]);
 
   useEffect(() => {
     if (!storageKey || !companyId) return;
 
-    const sync = () => setEntries(readRecentTasks(storageKey, companyId));
+    const sync = () => setEntries(readVisibleRecentTasks(storageKey, companyId));
     const onStorage = (event: StorageEvent) => {
       if (event.key === storageKey) sync();
     };
     const onRecentTasksUpdated = (event: Event) => {
       const detail = (event as CustomEvent<RecentTasksUpdatedDetail>).detail;
-      if (detail?.storageKey === storageKey) setEntries(detail.entries);
+      if (detail?.storageKey === storageKey) setEntries(detail.entries.slice(0, RECENT_TASKS_VISIBLE_LIMIT));
     };
 
     window.addEventListener("storage", onStorage);

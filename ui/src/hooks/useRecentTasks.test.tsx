@@ -182,20 +182,20 @@ describe("recent task synchronization", () => {
     expect(summaries).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("refreshes long histories in bounded requests without pruning on a partial failure (%s)", async fails => {
+  it("shows and refreshes only the latest five tasks of a long history, in one request", async () => {
     const tasks = Array.from({ length: 13 }, (_, i) => ({ ...task(i + 1, `Task ${i}`), id: `issue-${i}` }));
     tasks.forEach(issue => recordRecentTask(issue, "user-1"));
-    summaries.mockImplementation(async (_company, ids: string[]) => {
-      expect(ids.length).toBeLessThanOrEqual(5);
-      if (fails && summaries.mock.calls.length === 2) throw new ApiError("Unavailable", 500, null);
-      return tasks.filter(issue => ids.includes(issue.id)).map(issue => ({ ...issue, title: `Refreshed ${issue.title}`, updatedAt: new Date(100) }));
-    });
+    const latest = tasks.slice(-5);
+    summaries.mockImplementation(async (_company, ids: string[]) =>
+      tasks.filter(issue => ids.includes(issue.id)).map(issue => ({ ...issue, status: "done" as const, updatedAt: new Date(100) })));
     await act(async () => root.render(<QueryClientProvider client={client()}><RecentTasks name="long-history" /></QueryClientProvider>));
     await flush();
-    expect(summaries).toHaveBeenCalledTimes(fails ? 2 : 3);
-    const entries = readRecentTasks(storageKey, "company-1");
-    expect(entries).toHaveLength(13);
-    expect(entries.every(entry => entry.title.startsWith("Refreshed"))).toBe(!fails);
+    expect(summaries).toHaveBeenCalledTimes(1);
+    expect(summaries.mock.calls[0][1]).toEqual(latest.map(issue => issue.id).sort());
+    expect(container.textContent?.split(",").sort()).toEqual(latest.map(issue => `${issue.title}:done`).sort());
+    const stored = readRecentTasks(storageKey, "company-1");
+    expect(stored).toHaveLength(13);
+    expect(stored.filter(entry => entry.status === "done").map(entry => entry.id).sort()).toEqual(latest.map(issue => issue.id).sort());
     expect(getIssue).not.toHaveBeenCalled();
   });
 
