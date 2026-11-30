@@ -1,10 +1,33 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { processExists, processStartsDefinitelyDiffer } from "./controller-process-identity.js";
+import {
+  currentControllerProcessStamp, currentHostBoot, processExists, processStartsDefinitelyDiffer, readControllerProcess,
+} from "./controller-process-identity.js";
 import { isPidAlive, isProcessGroupAlive } from "./local-service-supervisor.js";
 import { readProcessStartedAt } from "./hot-restart.js";
 import { recoveryProcessMayBeAlive } from "./native-runtime/native-session-executor.js";
+
+describe("machine and kernel boot identity", () => {
+  it.runIf(process.platform === "linux")("stamps this machine and its kernel boot as two hashes", () => {
+    const hostBoot = currentHostBoot();
+    // No readable /etc/machine-id (some containers): nothing is stamped, and nothing is later concluded from it.
+    if (hostBoot === null) return expect(currentControllerProcessStamp().hostBoot).toBeUndefined();
+    expect(hostBoot.machine).toMatch(/^[0-9a-f]{32}$/);
+    expect(hostBoot.kernelBoot).toMatch(/^[0-9a-f]{32}$/);
+    expect(hostBoot.machine).not.toBe(hostBoot.kernelBoot);
+    expect(currentControllerProcessStamp().hostBoot).toEqual(hostBoot);
+  });
+
+  it("reads the identity back from a stored stamp, and drops a malformed one", () => {
+    const stored = { bootId: "boot-1", pid: 100, hostHash: "space-a", processStartedAt: null };
+    const hostBoot = { machine: "machine-a", kernelBoot: "kernel-1" };
+    expect(readControllerProcess({ ...stored, hostBoot })).toEqual({ ...stored, hostBoot });
+    for (const malformed of [undefined, null, "machine-a", { machine: "machine-a" }, { machine: "", kernelBoot: "kernel-1" }, { machine: 1, kernelBoot: 2 }]) {
+      expect(readControllerProcess({ ...stored, hostBoot: malformed })).toEqual(stored);
+    }
+  });
+});
 
 describe("shared process identity proof", () => {
   afterEach(() => vi.restoreAllMocks());

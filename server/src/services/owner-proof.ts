@@ -3,12 +3,14 @@ import {
   currentControllerBootId,
   currentControllerDeployment,
   currentControllerProcessStamp,
+  currentHostBoot,
   currentProcessSpaceHash,
   observedProcessStartedAt,
   processExists,
   processStartsDefinitelyDiffer,
   PROCESS_START_PRECISION_MS,
   UNKNOWN_PROCESS_SPACE,
+  type HostBoot,
 } from "./controller-process-identity.js";
 import type { WorkspaceWorker } from "./native-runtime/native-workspace-platform-proof.js";
 import { ephemeralServerEnabled } from "./ephemeral-server-mode.js";
@@ -60,6 +62,10 @@ export type LocalOwnerStamp = {
   processSpaceUnrecorded?: boolean;
   /** When the owned record was last written, if the caller knows (for the controller lease proof). */
   touchedAt?: string | null;
+  /** The machine and kernel boot the owner ran under, and the server boot that
+   * launched it, when the record names them (`lostProcessOwnerStamp`). They let
+   * a restart of this machine prove the owner gone (`proveHostRebooted`). */
+  hostBoot?: (HostBoot & { controllerBootId: string }) | null;
 };
 
 export type RemoteOwnerStamp = {
@@ -95,6 +101,8 @@ export type OwnerProofReason =
   /** The owner's server boot stopped cleanly, or a newer boot fenced it after its lease expired. */
   | "controller_stopped"
   | "controller_fenced"
+  /** The owner ran under an earlier kernel boot of this machine, and its server boot no longer holds a lease. */
+  | "host_rebooted"
   /** This process owns the record and is not executing its run. Only a
    * caller that knows this process's executions may conclude it
    * (`settleOwnableKind` with `currentProcessIdle`); the prover never does. */
@@ -136,6 +144,8 @@ export type ProcessProbe = {
   bootId: string;
   host: string;
   processSpace: string;
+  /** This machine and its kernel boot, when they can be read. */
+  hostBoot?: HostBoot | null;
   pidExists(pid: number): boolean;
   processGroupExists(processGroupId: number): boolean;
   readStartedAt(pid: number): Promise<Date | null>;
@@ -173,6 +183,7 @@ export function currentProcessProbe(): ProcessProbe {
     bootId: currentControllerBootId(),
     host: hostname(),
     processSpace: currentProcessSpaceHash(),
+    hostBoot: currentHostBoot(),
     pidExists: processExists,
     processGroupExists,
     controllerInstance: async function (this: ProcessProbe, bootId, touchedAt) {
@@ -247,6 +258,9 @@ export async function proveOwnerGone(
 
 async function proveLocalOwnerGone(stamp: LocalOwnerStamp, probe: ProcessProbe): Promise<OwnerProof> {
   const proof = await proveLocalProcessGone(stamp, probe);
+  if (proof.verdict === "unprovable" && proof.reason === "different_process_space" && await proveHostRebooted(stamp, probe)) {
+    return { verdict: "gone", reason: "host_rebooted" };
+  }
   if (proof.verdict !== "unprovable" || !CROSS_SPACE_REASONS.has(proof.reason) || !stamp.bootId || !probe.controllerInstance
     || validPid(stamp.processGroupId ?? null)) return proof;
   // Another host or PID space: the owner's server boot answers through its lease. Only a record the
@@ -258,6 +272,26 @@ async function proveLocalOwnerGone(stamp: LocalOwnerStamp, probe: ProcessProbe):
   // Just past its last sign of life: kept as alive so the settle watch re-checks it after the grace.
   if (instance === "grace") return { verdict: "alive", reason: "controller_lease_grace" };
   return proof;
+}
+
+/**
+ * Whether the owner's PID space differs because this machine restarted.
+ * `processSpace` cannot say: it differs the same way for another machine or
+ * another PID namespace of a running kernel, where the owner may still work.
+ * A stamp that names this machine under an earlier kernel boot names processes
+ * that no longer exist, whatever process group they were in.
+ *
+ * The server boot that launched the owner must also have stopped renewing its
+ * lease. Machines cloned from one image can share a machine identity, and a
+ * server that still runs on such a clone holds its lease while its runs do.
+ * An ephemeral (multi-host) server never concludes this.
+ */
+async function proveHostRebooted(stamp: LocalOwnerStamp, probe: ProcessProbe): Promise<boolean> {
+  const recorded = stamp.hostBoot, current = probe.hostBoot;
+  if (!recorded || !current || !probe.controllerInstance || ephemeralServerEnabled()) return false;
+  if (recorded.machine !== current.machine || recorded.kernelBoot === current.kernelBoot) return false;
+  const instance = await probe.controllerInstance(recorded.controllerBootId, stamp.touchedAt ? new Date(stamp.touchedAt) : null);
+  return instance === "stopped" || instance === "fenced" || instance === "expired";
 }
 
 const CROSS_SPACE_REASONS = new Set<OwnerProofReason>(["different_process_space", "different_host", "unknown_process_space"]);

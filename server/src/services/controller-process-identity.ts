@@ -10,8 +10,12 @@ import { currentWorkspaceWorker, type WorkspaceWorker } from "./native-runtime/n
  * starter has exited, so the side effect cannot still be in flight there.
  */
 export type ControllerDeployment = { worker: WorkspaceWorker; exclusiveVolume: boolean; volumeId: string | null };
+/** A machine and one kernel boot of it, each hashed (`currentHostBoot`). */
+export type HostBoot = { machine: string; kernelBoot: string };
 export type ControllerProcess = {
   bootId: string; pid: number; hostHash: string; processStartedAt: string | null; deployment?: ControllerDeployment;
+  /** Absent on stamps of older releases and where the machine cannot be identified. */
+  hostBoot?: HostBoot;
 };
 
 export function currentControllerDeployment(env: NodeJS.ProcessEnv = process.env): ControllerDeployment | null {
@@ -77,6 +81,48 @@ function processSpaceHash(): string {
 
 const hostHash = processSpaceHash();
 
+/**
+ * This machine and its kernel boot, as two values. `hostHash` cannot tell a
+ * restart of this machine from another machine or PID namespace: it only stops
+ * matching, and a process elsewhere may still run. A stamp that names the same
+ * machine under an earlier kernel boot names processes that no longer exist
+ * (owner-proof.ts, `proveHostRebooted`).
+ *
+ * The machine is `/etc/machine-id` with the hostname: images and cloned disks
+ * share a machine id, and their instances normally differ by hostname.
+ * Linux only. Null when the machine id is missing or not yet initialized, as
+ * in some containers; nothing is then concluded.
+ */
+function readHostBoot(): HostBoot | null {
+  if (process.platform !== "linux") return null;
+  try {
+    const machineId = readFileSync("/etc/machine-id", "utf8").trim();
+    const kernelBoot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+    const host = hostname();
+    if (!/^[0-9a-f]{32}$/.test(machineId) || !kernelBoot || !host) return null;
+    const hash = (...parts: string[]) => createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 32);
+    return { machine: hash("machine", machineId, host), kernelBoot: hash("kernel-boot", kernelBoot) };
+  } catch {
+    return null;
+  }
+}
+
+const hostBoot = readHostBoot();
+
+export function currentHostBoot(): HostBoot | null {
+  return hostBoot;
+}
+
+function hostBootField(): { hostBoot?: HostBoot } {
+  return hostBoot ? { hostBoot } : {};
+}
+
+function readStoredHostBoot(value: unknown): HostBoot | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { machine, kernelBoot } = value as Record<string, unknown>;
+  return typeof machine === "string" && machine && typeof kernelBoot === "string" && kernelBoot ? { machine, kernelBoot } : null;
+}
+
 /** OS-observed start time of any PID (epoch ms), or null when it cannot be read. */
 export async function observedProcessStartedAt(pid: number): Promise<number | null> {
   try {
@@ -136,7 +182,7 @@ export async function currentControllerProcess(): Promise<ControllerProcess> {
   const iso = startedAt === null ? null : new Date(startedAt).toISOString();
   resolvedProcessStartedAt = iso;
   notifyStamp();
-  return { bootId, pid: process.pid, hostHash, processStartedAt: iso, ...deploymentField() };
+  return { bootId, pid: process.pid, hostHash, processStartedAt: iso, ...deploymentField(), ...hostBootField() };
 }
 
 /**
@@ -147,7 +193,7 @@ export async function currentControllerProcess(): Promise<ControllerProcess> {
  */
 export function currentControllerProcessStamp(): ControllerProcess {
   notifyStamp();
-  return { bootId, pid: process.pid, hostHash, processStartedAt: resolvedProcessStartedAt, ...deploymentField() };
+  return { bootId, pid: process.pid, hostHash, processStartedAt: resolvedProcessStartedAt, ...deploymentField(), ...hostBootField() };
 }
 
 export function readControllerProcess(value: unknown): ControllerProcess | null {
@@ -156,9 +202,10 @@ export function readControllerProcess(value: unknown): ControllerProcess | null 
   if (typeof record.bootId !== "string" || typeof record.hostHash !== "string" ||
       typeof record.pid !== "number" || !Number.isInteger(record.pid) || record.pid <= 0) return null;
   const deployment = readDeployment(record.deployment);
+  const storedHostBoot = readStoredHostBoot(record.hostBoot);
   return { bootId: record.bootId, pid: record.pid, hostHash: record.hostHash,
     processStartedAt: typeof record.processStartedAt === "string" ? record.processStartedAt : null,
-    ...(deployment ? { deployment } : {}) };
+    ...(deployment ? { deployment } : {}), ...(storedHostBoot ? { hostBoot: storedHostBoot } : {}) };
 }
 
 /**

@@ -32,6 +32,8 @@ import { taskInterruptionPresentation } from "../services/task-interruption-pres
 import { requestTaskRetry } from "../services/task-retry.js";
 import { adapterExecutionControls, createAdapterExecutionControl } from "../services/adapter-execution-control.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { currentHostBoot } from "../services/controller-process-identity.js";
+import { registerControllerInstanceDb, resetControllerInstanceLeaseForTests } from "../services/controller-instance-lease.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -79,6 +81,7 @@ import {
   documentRevisions,
   documents,
   environmentLeases,
+  controllerInstances,
   environments,
   executionWorkspaces,
   heartbeatRunEvents,
@@ -2966,6 +2969,47 @@ describeEmbeddedPostgres("heartbeat orphaned process recovery", () => {
       .then((rows) => rows[0] ?? null);
     expect(wakeup?.status).toBe("claimed");
   });
+
+  it.runIf(currentHostBoot() !== null)(
+    "retries a run whose machine restarted since its server boot launched the child, once that boot's lease lapsed", async () => {
+      // A process of this kernel boot reuses the recorded number. It is not the run's child.
+      const reused = spawnAliveProcess();
+      childProcesses.add(reused);
+      const { agentId, runId } = await seedRunFixture({ agentStatus: "idle", processPid: reused.pid!, processGroupId: reused.pid! });
+      const earlierBootId = randomUUID();
+      const earlierServer = { bootId: earlierBootId, pid: 3, hostHash: "earlier-kernel-boot-space",
+        processStartedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+        hostBoot: { ...currentHostBoot()!, kernelBoot: "earlier-kernel-boot" } };
+      // The run's own lease lapsed when the machine went down; nothing renewed it since.
+      await db.update(heartbeatRuns).set({ processHostHash: earlierServer.hostHash, controllerBootId: earlierBootId,
+        controllerProcess: earlierServer, controllerLeaseExpiresAt: new Date(Date.now() - 60 * 60_000),
+      }).where(eq(heartbeatRuns.id, runId));
+      await db.insert(controllerInstances).values({ bootId: earlierBootId, processSpace: earlierServer.hostHash,
+        pid: earlierServer.pid, leaseExpiresAt: new Date(Date.now() + 60_000) });
+      registerControllerInstanceDb(db);
+      const heartbeat = heartbeatService(db);
+      try {
+        // A server that still renews its lease may be a clone of this machine that is running the child.
+        expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 0, runIds: [] });
+        const held = await heartbeat.getRun(runId);
+        expect(held).toMatchObject({ status: "running", errorCode: "process_detached" });
+        expect(held?.error).toContain("different_process_space");
+
+        await db.update(controllerInstances).set({ leaseExpiresAt: new Date(Date.now() - 10 * 60_000) })
+          .where(eq(controllerInstances.bootId, earlierBootId));
+        expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 1, runIds: [runId] });
+
+        const runs = await selectRecoveryRunsByAgent(agentId);
+        expect(runs.find(row => row.id === runId)).toMatchObject({ status: "failed", errorCode: "process_lost" });
+        expect(runs.filter(row => row.retryOfRunId === runId)).toHaveLength(1);
+        // The process that reuses the number is left alone.
+        expect(isPidAlive(reused.pid!)).toBe(true);
+        expect(mockTerminateLocalService).not.toHaveBeenCalled();
+      } finally {
+        resetControllerInstanceLeaseForTests();
+        await db.delete(controllerInstances);
+      }
+    });
 
   it.each(["running", "failed"] as const)("holds a remote %s native PID despite a colliding live host child", async status => {
     const child = spawnAliveProcess();

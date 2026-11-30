@@ -188,6 +188,63 @@ describe("proveOwnerGone: local owners", () => {
   });
 });
 
+describe("proveOwnerGone: host reboot", () => {
+  const here = { machine: "machine-a", kernelBoot: "kernel-2" };
+  const earlier = { machine: "machine-a", kernelBoot: "kernel-1", controllerBootId: "previous-boot" };
+  // An adapter child of an earlier server boot: another PID space, its own process group.
+  const child = (hostBoot: LocalOwnerStamp["hostBoot"] = earlier) =>
+    stamp({ bootId: null, host: null, processSpace: "space-b", processGroupId: 4242, hostBoot });
+  const unprovable = { verdict: "unprovable", reason: "different_process_space" };
+
+  it.each(["stopped", "fenced", "expired"] as const)(
+    "proves a child of an earlier kernel boot of this machine gone once its server boot is %s", async state => {
+      const controllerInstance = vi.fn(async () => state);
+      // A process of the new boot may reuse the number: the PID is never read.
+      const pidExists = vi.fn(() => true);
+      expect(await proveOwnerGone(child(), probe({ hostBoot: here, controllerInstance, pidExists })))
+        .toEqual({ verdict: "gone", reason: "host_rebooted" });
+      expect(controllerInstance).toHaveBeenCalledWith("previous-boot", null);
+      expect(pidExists).not.toHaveBeenCalled();
+    });
+
+  it.each(["live", "grace", null] as const)("is no proof while the server boot that launched it is %s", async state => {
+    expect(await proveOwnerGone(child(), probe({ hostBoot: here, controllerInstance: async () => state }))).toEqual(unprovable);
+  });
+
+  it("is no proof for the same kernel boot, another machine, or an identity that either side could not read", async () => {
+    const controllerInstance = vi.fn(async () => "stopped" as const);
+    const cases: Array<[LocalOwnerStamp["hostBoot"], ProcessProbe["hostBoot"]]> = [
+      [{ ...earlier, kernelBoot: "kernel-2" }, here],
+      [{ ...earlier, machine: "machine-b" }, here],
+      [null, here],
+      [undefined, here],
+      [earlier, null],
+    ];
+    for (const [recorded, current] of cases) {
+      expect(await proveOwnerGone({ ...child(), hostBoot: recorded }, probe({ hostBoot: current, controllerInstance }))).toEqual(unprovable);
+    }
+    expect(controllerInstance).not.toHaveBeenCalled();
+  });
+
+  it("is no proof without a lease to read, or on an ephemeral server", async () => {
+    expect(await proveOwnerGone(child(), probe({ hostBoot: here }))).toEqual(unprovable);
+    vi.stubEnv("PAPERCLIP_EPHEMERAL_SERVER", "true");
+    try {
+      expect(await proveOwnerGone(child(), probe({ hostBoot: here, controllerInstance: async () => "stopped" }))).toEqual(unprovable);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves a verdict reached in this PID space as it is", async () => {
+    const controllerInstance = vi.fn(async () => "stopped" as const);
+    expect(await proveOwnerGone({ ...child(), processSpace: "space-a" },
+      probe({ hostBoot: here, controllerInstance, alive: [4242], groups: [4242], starts: { 4242: at(0) } })))
+      .toMatchObject({ verdict: "alive" });
+    expect(controllerInstance).not.toHaveBeenCalled();
+  });
+});
+
 describe("proveOwnerGone: replaced platform deployment", () => {
   const worker = { provider: "railway" as const, projectId: "project", environmentId: "env", serviceId: "service", deploymentId: "old" };
   const current = (overrides: Partial<typeof worker> = {}, exclusiveVolume = true) =>
