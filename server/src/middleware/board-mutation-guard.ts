@@ -117,12 +117,25 @@ export function boardMutationGuard(): RequestHandler {
       return;
     }
 
-    // Local-trusted mode, board bearer keys, trusted Cloud tenant calls, and
-    // signed Cloud control assertions are not browser-session requests.
+    // The local board is ambient authority: every request to this server gets
+    // it, including a "simple" cross-site one (a form or multipart post) that a
+    // page on another site sends without a preflight. A browser names its
+    // origin on such a request, so one that names an origin must name the
+    // board's own. The CLI and agents send none and are not held to it.
+    if (req.actor.source === "local_implicit") {
+      if (req.header("origin") !== undefined && !trustedBoardMutationOrigin(req)) {
+        res.status(403).json({ error: "Board mutation requires trusted browser origin" });
+        return;
+      }
+      next();
+      return;
+    }
+
+    // Board bearer keys, trusted Cloud tenant calls, and signed Cloud control
+    // assertions are not browser-session requests.
     // In these modes, origin/referer headers can be absent; do not block those mutations.
     if (
-      req.actor.source === "local_implicit"
-      || req.actor.source === "board_key"
+      req.actor.source === "board_key"
       || req.actor.source === "mcp_oauth"
       || req.actor.source === "cloud_tenant"
       || req.actor.source === "cloud_control"

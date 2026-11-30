@@ -60,6 +60,29 @@ describe("boardMutationGuard", () => {
     expect([200, 204]).toContain(res.status);
   });
 
+  it("blocks a local implicit board mutation that names another origin", async () => {
+    const app = createApp("board", "local_implicit");
+    const res = await request(app)
+      .post("/mutate")
+      .set("Host", "127.0.0.1:3100")
+      .set("Origin", "https://attacker.example")
+      .attach("file", Buffer.from("x"), "x.png");
+    expect(res.status).toBe(403);
+    // A sandboxed or referrer-less page names the opaque origin.
+    const opaque = await request(app).post("/mutate").set("Origin", "null").send({ ok: true });
+    expect(opaque.status).toBe(403);
+  });
+
+  it("allows a local implicit board mutation from the board's own origin", async () => {
+    const app = createApp("board", "local_implicit");
+    const res = await request(app)
+      .post("/mutate")
+      .set("Host", "board.internal:3100")
+      .set("Origin", "http://board.internal:3100")
+      .send({ ok: true });
+    expect([200, 204]).toContain(res.status);
+  });
+
   it("allows board bearer-key mutations without origin", async () => {
     const app = createApp("board", "board_key");
     const res = await request(app).post("/mutate").send({ ok: true });
