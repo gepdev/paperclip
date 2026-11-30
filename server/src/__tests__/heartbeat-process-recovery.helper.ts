@@ -10886,6 +10886,48 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     }
   });
 
+  it("dispatches the new assignee when the reassignment cancelled the previous assignee's recovery run", async () => {
+    const { companyId, agentId, issueId } = await seedAssignedTodoNoRunFixture();
+    const previousAgentId = randomUUID();
+    await db.insert(agents).values({ id: previousAgentId, companyId, name: "PreviousAssignee", role: "engineer",
+      status: "idle", adapterType: "codex_local", adapterConfig: {}, runtimeConfig: {}, permissions: {} });
+    // The previous assignee handed the task over from inside its own recovery run:
+    // the reassignment cancelled that run. The new assignee has had no run.
+    const previousRunId = randomUUID();
+    await db.insert(heartbeatRuns).values({ id: previousRunId, companyId, agentId: previousAgentId,
+      invocationSource: "automation", triggerDetail: "system", status: "cancelled", errorCode: "issue_reassigned",
+      error: "Cancelled before issue reassignment", startedAt: new Date(Date.now() - 90_000), finishedAt: new Date(Date.now() - 30_000),
+      contextSnapshot: { issueId, taskId: issueId, wakeReason: "issue_assignment_recovery", retryReason: "assignment_recovery" } });
+    const heartbeat = heartbeatService(db);
+
+    const result = await heartbeat.reconcileStrandedAssignedIssues();
+
+    expect(result.escalated).toBe(0);
+    expect(result.assignmentDispatched).toBe(1);
+    expect((await selectRecoveryIssueById(issueId))?.status).toBe("todo");
+    expect(await selectRecoveryActionsForIssue(issueId)).toEqual([]);
+    const wakeups = await selectRecoveryWakesByAgent(agentId);
+    expect(wakeups).toHaveLength(1);
+    expect(wakeups[0]).toMatchObject({ agentId, source: "assignment", reason: "issue_assigned" });
+    const runs = await selectRecoveryRunsByAgent(agentId);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.retryOfRunId).toBeNull();
+    if (runs[0]?.id) await waitForRunToSettle(heartbeat, runs[0].id);
+  });
+
+  it("still escalates when the current assignee's own assignment recovery run failed", async () => {
+    const { companyId, agentId, issueId } = await seedAssignedTodoNoRunFixture();
+    await db.insert(heartbeatRuns).values({ id: randomUUID(), companyId, agentId,
+      invocationSource: "automation", triggerDetail: "system", status: "cancelled", errorCode: "issue_reassigned",
+      error: "Cancelled before issue reassignment", startedAt: new Date(Date.now() - 90_000), finishedAt: new Date(Date.now() - 30_000),
+      contextSnapshot: { issueId, taskId: issueId, wakeReason: "issue_assignment_recovery", retryReason: "assignment_recovery" } });
+
+    const result = await heartbeatService(db).reconcileStrandedAssignedIssues();
+
+    expect(result.assignmentDispatched).toBe(0);
+    expect(await selectRecoveryWakesByAgent(agentId)).toHaveLength(0);
+  });
+
   it("leaves the onboarding first task idle until the user comments", async () => {
     const { companyId, agentId, issueId } =
       await seedAssignedTodoNoRunFixture();
