@@ -2,7 +2,7 @@ import { useQueryView } from "@/components/QueryView";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, History, Loader2 } from "lucide-react";
+import { ArrowUpRight, Bell, BellOff, History, Loader2 } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import type { Agent, AttentionItem, DecisionHistoryItem } from "@paperclipai/shared";
 import { attentionApi } from "@/api/attention";
@@ -10,6 +10,7 @@ import { agentsApi } from "@/api/agents";
 import { projectsApi } from "@/api/projects";
 import { useCompany } from "@/context/CompanyContext";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
+import { useAttentionNotificationPreference } from "@/hooks/useAttentionNotifications";
 import { usePanel } from "@/context/PanelContext";
 import { useSidebar } from "@/context/SidebarContext";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
@@ -82,6 +83,7 @@ export function CoordinatorNeedsYou() {
   const { selectedCompanyId } = useCompany();
   const { userId } = useCoordinatorWorkspaceEnabled();
   const { setBreadcrumbs } = useBreadcrumbs();
+  const notifications = useAttentionNotificationPreference();
   const { openPanel, closePanel, setPanelVisible } = usePanel();
   const { isMobile } = useSidebar();
   const navigate = useNavigate();
@@ -205,7 +207,10 @@ export function CoordinatorNeedsYou() {
         <div className="min-h-0 flex-1 overflow-y-auto p-4"><HistoryPanel companyId={selectedCompanyId} agents={agentQuery.data ?? []} onClose={closeHistory} mobile /></div>
       </SheetContent>
     </Sheet> : null}
-    <header className="flex items-center justify-between gap-3"><h1 className="text-2xl font-medium">Inbox</h1><Button variant="ghost" onClick={showHistory}><History className="size-4" />Decision history</Button></header>
+    <header className="flex items-center justify-between gap-3"><h1 className="text-2xl font-medium">Inbox</h1><div className="flex items-center gap-1">
+      {notifications.supported ? <Button variant="ghost" aria-pressed={notifications.enabled} title="A browser notification when new items need you while this tab is in the background" onClick={() => void notifications.toggle()}>{notifications.enabled ? <Bell className="size-4" /> : <BellOff className="size-4" />}{notifications.enabled ? "Notifications on" : "Notify me"}</Button> : null}
+      <Button variant="ghost" onClick={showHistory}><History className="size-4" />Decision history</Button>
+    </div></header>
     <div data-canonical-toolbar="coordinator-decisions" role="toolbar" aria-label="Decisions controls" className="flex flex-wrap items-center gap-2">
       <ToolbarSearch query={query} onQueryChange={setQuery} label="Search decisions" placeholder="Search decisions or task IDs…" />
       <NativeSelect aria-label="Filter decisions by agent" value={agentFilter} onChange={(event) => setAgentFilter(event.target.value)} className="w-auto"><option value="">All agents</option>{(agentQuery.data ?? []).map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</NativeSelect>

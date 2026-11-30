@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type MouseEventHandler } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode, type MouseEventHandler } from "react";
+import { getAttentionTitleCount, subscribeAttentionTitleCount } from "@/lib/attention-notifications";
 
 export interface Breadcrumb {
   label: string;
@@ -70,13 +71,14 @@ function breadcrumbsEqual(left: Breadcrumb[], right: Breadcrumb[]) {
   return true;
 }
 
-export function buildDocumentTitle(breadcrumbs: Breadcrumb[], companyName?: string | null) {
+export function buildDocumentTitle(breadcrumbs: Breadcrumb[], companyName?: string | null, attentionCount = 0) {
   const pageParts = breadcrumbs.length === 0
     ? []
     : [...breadcrumbs].reverse().map((breadcrumb) => breadcrumb.label);
   const companyPart = companyName?.trim() ? [companyName.trim()] : [];
   const parts = [...pageParts, ...companyPart, "Paperclip"];
-  return parts.join(" • ");
+  // The count leads so it stays readable in a narrow tab.
+  return `${attentionCount > 0 ? `(${attentionCount}) ` : ""}${parts.join(" • ")}`;
 }
 
 export function BreadcrumbProvider({ children, companyName }: BreadcrumbProviderProps) {
@@ -102,9 +104,10 @@ export function BreadcrumbProvider({ children, companyName }: BreadcrumbProvider
     setBreadcrumbPanelControlState(control);
   }, []);
 
+  const attentionCount = useSyncExternalStore(subscribeAttentionTitleCount, getAttentionTitleCount, () => 0);
   useEffect(() => {
-    document.title = buildDocumentTitle(breadcrumbs, companyName);
-  }, [breadcrumbs, companyName]);
+    document.title = buildDocumentTitle(breadcrumbs, companyName, attentionCount);
+  }, [breadcrumbs, companyName, attentionCount]);
 
   return (
     <BreadcrumbContext.Provider
