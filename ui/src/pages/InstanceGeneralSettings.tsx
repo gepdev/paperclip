@@ -12,6 +12,7 @@ import { describeError } from "@/api/errors";
 import { healthApi } from "@/api/health";
 import { instanceSettingsApi } from "@/api/instanceSettings";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
+import { InstanceTelemetrySetting } from "@/components/InstanceTelemetrySetting";
 import { ModeBadge } from "@/components/access/ModeBadge";
 import { Button } from "../components/ui/button";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
@@ -176,6 +177,8 @@ export function InstanceGeneralSettings({ embedded = false }: { embedded?: boole
         </div>
       </section>
       )}
+
+      <InstanceTelemetrySetting disabled={updateGeneralMutation.isPending || signOutMutation.isPending} />
 
       {showBackupRetention && (
       <section>

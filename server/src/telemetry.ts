@@ -38,6 +38,9 @@ import {
 
 let client: TelemetryClient | null = null;
 let directTransport: PostHogDirectTransport | null = null;
+// The client reads this object on every enqueue and flush, so switching it off
+// here also silences a client another module still holds.
+let clientConfig: { enabled: boolean } | null = null;
 let initializationFailed = false;
 const exposedTrialActors = new Set<string>();
 
@@ -45,6 +48,8 @@ export type InitTelemetryOptions = {
   env?: Record<string, string | undefined>;
   /** Test seam for the posthog-node client. */
   postHogFactory?: PostHogNodeFactory;
+  /** False when the client restarts after a settings change, not a server start. */
+  announceServerStart?: boolean;
 };
 
 /**
@@ -102,10 +107,13 @@ export function initTelemetry(
       Math.random,
       transport ?? undefined,
     );
-    trackServerStarted(pendingClient, { os_platform: process.platform });
+    if (options.announceServerStart !== false) {
+      trackServerStarted(pendingClient, { os_platform: process.platform });
+    }
     pendingClient.startPeriodicFlush(60_000);
     client = pendingClient;
     directTransport = transport;
+    clientConfig = config;
     return client;
   } catch {
     pendingClient?.stop();
@@ -234,4 +242,23 @@ export function resetTelemetryForTests(): void {
   initializationFailed = false;
   exposedTrialActors.clear();
   resetResolvedCloudTrialInferenceEnabledForTests();
+}
+
+/**
+ * Applies the instance telemetry setting to the running server.
+ *
+ * Off takes effect at once: events queued but not yet sent are dropped, never
+ * flushed, and no retry is left scheduled. On starts a new client, still
+ * subject to the environment switches (DO_NOT_TRACK and the like).
+ */
+export function setTelemetryEnabled(enabled: boolean): boolean {
+  if (!enabled) {
+    if (clientConfig) clientConfig.enabled = false;
+    client?.stop();
+    client = null;
+    clientConfig = null;
+    directTransport = null;
+    return false;
+  }
+  return initTelemetry({ enabled: true }, { announceServerStart: false }) !== null;
 }

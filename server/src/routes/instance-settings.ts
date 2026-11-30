@@ -9,7 +9,9 @@ import {
   patchInstanceGeneralSettingsSchema,
   startTaskDrainRequestSchema,
 } from "@paperclipai/shared";
+import { z } from "zod";
 import { conflict, forbidden } from "../errors.js";
+import { readTelemetrySetting, writeTelemetrySetting } from "../telemetry-setting.js";
 import { assertAgentsReadyForEnvironmentChange } from "../services/plugin-environment-driver.js";
 import {
   cloudTenantPrimaryCompanyId,
@@ -88,6 +90,8 @@ function publishActivitiesBestEffort(publications: ActivityPublication[], action
     }
   }
 }
+
+const telemetrySettingSchema = z.object({ enabled: z.boolean() }).strict();
 
 function assertCanManageInstanceSettings(req: Request) {
   assertBoard(req);
@@ -254,6 +258,43 @@ export function instanceSettingsRoutes(
         ),
       );
       res.json(updated.general);
+    },
+  );
+
+  router.get("/instance/settings/telemetry", (req, res) => {
+    assertBoardOrgAccess(req);
+    res.json(readTelemetrySetting());
+  });
+
+  router.put(
+    "/instance/settings/telemetry",
+    validate(telemetrySettingSchema),
+    async (req, res) => {
+      assertCanManageInstanceSettings(req);
+      const enabled = req.body.enabled as boolean;
+      const before = readTelemetrySetting();
+      const updated = writeTelemetrySetting(enabled);
+      if (before.enabled !== updated.enabled) {
+        const actor = getActorInfo(req);
+        const companyIds = await svc.listCompanyIds();
+        await Promise.all(
+          companyIds.map((companyId) =>
+            logActivity(db, {
+              companyId,
+              actorType: actor.actorType,
+              actorId: actor.actorId,
+              agentId: actor.agentId,
+              runId: actor.runId,
+              agentApiKeyId: actor.agentApiKeyId,
+              action: "instance.settings.telemetry_updated",
+              entityType: "instance_settings",
+              entityId: "telemetry",
+              details: { enabled: updated.enabled },
+            }),
+          ),
+        );
+      }
+      res.json(updated);
     },
   );
 
