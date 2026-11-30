@@ -5817,7 +5817,13 @@ export function recoveryService(
       }
 
       if (issue.status === "todo") {
-        if (!latestRun) {
+        // A reassignment cancels the previous assignee's run. That run is the
+        // task's latest, but it is not an attempt of the new assignee, which
+        // has had no run here: its wake is a first dispatch, not a recovery
+        // that failed.
+        const supersededByReassignment = latestRun?.status === "cancelled" &&
+          latestRun.errorCode === "issue_reassigned" && latestRun.agentId !== agentId;
+        if (!latestRun || supersededByReassignment) {
           // The onboarding first task is deliberately created without a wake:
           // nothing runs and no token is spent until the user types. It is not
           // stranded work, so liveness dispatch must leave it alone until a
