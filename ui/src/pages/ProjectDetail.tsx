@@ -19,7 +19,7 @@ import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { ProjectProperties, type ProjectConfigFieldKey, type ProjectFieldSaveState } from "../components/ProjectProperties";
 import { InlineEditor } from "../components/InlineEditor";
-import { StatusBadge } from "../components/StatusBadge";
+import { ProjectStatusPicker } from "../components/ProjectStatusPicker";
 import { ProjectTile } from "../components/ProjectTile";
 import { BudgetPolicyCard } from "../components/BudgetPolicyCard";
 import { IssuesList } from "../components/IssuesList";
@@ -815,8 +815,13 @@ export function ProjectDetail() {
             </div>
           ) : null}
         </div>
-        {classicWorkspace && (
-          <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
+          <ProjectStatusPicker
+            status={project.status}
+            disabled={updateProject.isPending}
+            onChange={(status) => updateProject.mutate({ status })}
+          />
+          {classicWorkspace && (
             <StarToggle
               size="button"
               starred={projectStarred}
@@ -829,8 +834,8 @@ export function ProjectDetail() {
                 starred: next,
               })}
             />
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <SummarySlotCard
