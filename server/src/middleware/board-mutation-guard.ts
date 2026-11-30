@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import type { Request, RequestHandler } from "express";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -22,27 +23,40 @@ function parseOrigin(value: string | undefined) {
  * compiles the operator's TRUST_PROXY setting into `trust proxy fn`; only a
  * trusted immediate peer may supply the forwarded host.
  */
-function requestHost(req: Request): string | undefined {
-  const host = req.header("host")?.trim();
-  const remoteAddress = req.socket?.remoteAddress;
-  const trustProxy = req.app?.get("trust proxy fn") as
-    | ((address: string, hop: number) => boolean)
-    | undefined;
+export type TrustProxyFn = (address: string, hop: number) => boolean;
+
+/** What the origin rule reads from a request, whether Express parsed it or not. */
+type OriginSource = {
+  header: (name: string) => string | undefined;
+  remoteAddress: string | undefined;
+  trustProxy: TrustProxyFn | undefined;
+};
+
+function requestHost(source: OriginSource): string | undefined {
+  const host = source.header("host")?.trim();
 
   if (
-    remoteAddress
-    && typeof trustProxy === "function"
-    && trustProxy(remoteAddress, 0)
+    source.remoteAddress
+    && typeof source.trustProxy === "function"
+    && source.trustProxy(source.remoteAddress, 0)
   ) {
-    return req.header("x-forwarded-host")?.split(",")[0]?.trim() || host;
+    return source.header("x-forwarded-host")?.split(",")[0]?.trim() || host;
   }
 
   return host;
 }
 
-function trustedOriginsForRequest(req: Request) {
+function expressSource(req: Request): OriginSource {
+  return {
+    header: (name) => req.header(name),
+    remoteAddress: req.socket?.remoteAddress,
+    trustProxy: req.app?.get("trust proxy fn") as TrustProxyFn | undefined,
+  };
+}
+
+function trustedOriginsForRequest(source: OriginSource) {
   const origins = new Set(DEFAULT_DEV_ORIGINS.map((value) => value.toLowerCase()));
-  const host = requestHost(req);
+  const host = requestHost(source);
   if (host) {
     origins.add(`http://${host}`.toLowerCase());
     origins.add(`https://${host}`.toLowerCase());
@@ -63,7 +77,7 @@ function trustedOriginsForRequest(req: Request) {
  * example OAuth requiring HTTPS outside loopback).
  */
 export function trustedBoardMutationOrigin(req: Request): string | null {
-  const allowedOrigins = trustedOriginsForRequest(req);
+  const allowedOrigins = trustedOriginsForRequest(expressSource(req));
   const origin = parseOrigin(req.header("origin"));
   if (origin && allowedOrigins.has(origin)) return origin;
 
@@ -71,6 +85,24 @@ export function trustedBoardMutationOrigin(req: Request): string | null {
   if (refererOrigin && allowedOrigins.has(refererOrigin)) return refererOrigin;
 
   return null;
+}
+
+/**
+ * A WebSocket upgrade never reaches the middleware above, and a browser sends
+ * it cross-site without a preflight. A browser always names the page's origin
+ * on an upgrade, so an upgrade that carries an Origin must come from the board
+ * itself. Clients that send none (the CLI, agents) are not browsers.
+ */
+export function isTrustedUpgradeOrigin(req: IncomingMessage, trustProxy?: TrustProxyFn): boolean {
+  const header = (name: string) => {
+    const value = req.headers[name];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const named = header("origin");
+  if (named === undefined) return true;
+  const origin = parseOrigin(named);
+  return origin !== null
+    && trustedOriginsForRequest({ header, remoteAddress: req.socket?.remoteAddress, trustProxy }).has(origin);
 }
 
 export function boardMutationGuard(): RequestHandler {

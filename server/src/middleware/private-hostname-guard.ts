@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import type { Request, RequestHandler } from "express";
 import { isIP } from "node:net";
 
@@ -20,20 +21,25 @@ function isLoopbackHostname(hostname: string): boolean {
   return normalized === "localhost" || address === "127.0.0.1" || address === "::1";
 }
 
-function isDirectLocalApiRequest(req: Request, hostname: string): boolean {
-  if (req.path !== "/api" && !req.path.startsWith("/api/")) return false;
+function firstHeader(req: IncomingMessage, name: string): string | undefined {
+  const value = req.headers?.[name];
+  return (Array.isArray(value) ? value[0] : value)?.trim();
+}
+
+function isDirectLocalApiRequest(req: IncomingMessage, path: string, hostname: string): boolean {
+  if (path !== "/api" && !path.startsWith("/api/")) return false;
   if (Object.keys(req.headers ?? {}).some(key => key.toLowerCase() === "forwarded" || key.toLowerCase().startsWith("x-forwarded-"))) return false;
   // Only a numeric Host is eligible; URL userinfo or a DNS name cannot borrow
   // the listener's address. Socket metadata supplies the actual local authority.
-  if (!/^(?:\[[\da-f:.]+\]|[\d.]+)(?::\d+)?$/i.test(req.header("host")?.trim() ?? "")) return false;
+  if (!/^(?:\[[\da-f:.]+\]|[\d.]+)(?::\d+)?$/i.test(firstHeader(req, "host") ?? "")) return false;
   const host = numericAddress(hostname), local = numericAddress(req.socket?.localAddress), remote = numericAddress(req.socket?.remoteAddress);
   if (!host || !local || !remote || host !== local) return false;
   return remote === local || remote === "::1" || remote.startsWith("127.");
 }
 
-function extractHostname(req: Request): string | null {
-  const forwardedHost = req.header("x-forwarded-host")?.split(",")[0]?.trim();
-  const hostHeader = req.header("host")?.trim();
+function extractHostname(req: IncomingMessage): string | null {
+  const forwardedHost = firstHeader(req, "x-forwarded-host")?.split(",")[0]?.trim();
+  const hostHeader = firstHeader(req, "host");
   const raw = forwardedHost || hostHeader;
   if (!raw) return null;
 
@@ -107,7 +113,7 @@ export function privateHostnameGuard(opts: {
       return;
     }
 
-    if (isLoopbackHostname(hostname) || allowSet.has(hostname) || isDirectLocalApiRequest(req, hostname)) {
+    if (isLoopbackHostname(hostname) || allowSet.has(hostname) || isDirectLocalApiRequest(req, req.path, hostname)) {
       next();
       return;
     }
@@ -119,4 +125,16 @@ export function privateHostnameGuard(opts: {
       res.status(403).type("text/plain").send(error);
     }
   };
+}
+
+/**
+ * The same Host rule for a WebSocket upgrade, which never reaches the
+ * middleware. Without it a hostname that resolves to this machine (DNS
+ * rebinding) opens a socket the plain HTTP routes would refuse.
+ */
+export function isAllowedUpgradeHost(req: IncomingMessage, allowSet: Set<string>): boolean {
+  const hostname = extractHostname(req);
+  if (!hostname) return false;
+  const path = new URL(req.url ?? "/", "http://localhost").pathname;
+  return isLoopbackHostname(hostname) || allowSet.has(hostname) || isDirectLocalApiRequest(req, path, hostname);
 }

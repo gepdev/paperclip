@@ -219,4 +219,81 @@ describe("setupLiveEventsWebSocketServer", () => {
     expect(resolveSessionFromHeaders).toHaveBeenCalledTimes(1);
     expect(socket.endedChunks[0]).toContain("403 Forbidden");
   });
+
+  it("rejects a local board upgrade that names another origin", async () => {
+    const server = new EventEmitter();
+    setupLiveEventsWebSocketServer(server as never, {} as never, { deploymentMode: "local_trusted" });
+    const socket = new FakeUpgradeSocket();
+
+    server.emit("upgrade", createUpgradeRequest({
+      headers: { host: "127.0.0.1:3100", origin: "https://attacker.example" },
+    }), socket as unknown as Duplex, Buffer.alloc(0));
+    await flushPromises();
+    await flushPromises();
+
+    expect(socket.endedChunks[0]).toContain("403 Forbidden");
+  });
+
+  it.each([
+    ["the board's own origin", { host: "board.internal:3100", origin: "http://board.internal:3100" }],
+    ["no origin, as the CLI and agents send", { host: "127.0.0.1:3100" }],
+  ])("authorizes a local board upgrade with %s", async (_name, headers) => {
+    const server = new EventEmitter();
+    setupLiveEventsWebSocketServer(server as never, {} as never, { deploymentMode: "local_trusted" });
+    const socket = new FakeUpgradeSocket();
+
+    server.emit("upgrade", createUpgradeRequest({ headers }), socket as unknown as Duplex, Buffer.alloc(0));
+    // Stop before the ws handshake writes to the fake socket. A refused
+    // upgrade destroys the socket; an authorized one leaves it alone.
+    socket.writable = false;
+    await flushPromises();
+    await flushPromises();
+
+    expect(socket.endedChunks).toEqual([]);
+    expect(socket.destroyCalls).toBe(0);
+  });
+
+  it("does not read the session for an upgrade that names another origin", async () => {
+    const server = new EventEmitter();
+    const resolveSessionFromHeaders = vi.fn(async () => null);
+    setupLiveEventsWebSocketServer(server as never, {} as never, {
+      deploymentMode: "authenticated",
+      resolveSessionFromHeaders,
+    });
+    const socket = new FakeUpgradeSocket();
+
+    server.emit("upgrade", createUpgradeRequest({
+      headers: { host: "board.example.com", origin: "https://attacker.example" },
+    }), socket as unknown as Duplex, Buffer.alloc(0));
+    await flushPromises();
+    await flushPromises();
+
+    expect(resolveSessionFromHeaders).not.toHaveBeenCalled();
+    expect(socket.endedChunks[0]).toContain("403 Forbidden");
+  });
+
+  it("applies the private Host allow-list to upgrades", async () => {
+    const server = new EventEmitter();
+    setupLiveEventsWebSocketServer(server as never, {} as never, {
+      deploymentMode: "local_trusted",
+      privateHostnames: new Set(["localhost", "127.0.0.1"]),
+    });
+    const refused = new FakeUpgradeSocket();
+    const allowed = new FakeUpgradeSocket();
+
+    // A rebound hostname names itself as both Host and Origin.
+    server.emit("upgrade", createUpgradeRequest({
+      headers: { host: "attacker.example:3100", origin: "http://attacker.example:3100" },
+    }), refused as unknown as Duplex, Buffer.alloc(0));
+    server.emit("upgrade", createUpgradeRequest({
+      headers: { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100" },
+    }), allowed as unknown as Duplex, Buffer.alloc(0));
+    allowed.writable = false;
+    await flushPromises();
+    await flushPromises();
+
+    expect(refused.endedChunks[0]).toContain("403 Forbidden");
+    expect(allowed.endedChunks).toEqual([]);
+    expect(allowed.destroyCalls).toBe(0);
+  });
 });
