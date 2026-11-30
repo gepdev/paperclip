@@ -13,6 +13,8 @@ const mockHealthApi = vi.hoisted(() => ({ get: vi.fn() }));
 const mockInstanceSettingsApi = vi.hoisted(() => ({
   getGeneral: vi.fn(),
   updateGeneral: vi.fn(),
+  getTelemetry: vi.fn(async () => ({ enabled: false, active: false, lockedOffBy: null, editable: true })),
+  setTelemetry: vi.fn(),
 }));
 const mockNavigateTopLevel = vi.hoisted(() => vi.fn());
 

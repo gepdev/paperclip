@@ -36,9 +36,14 @@ const mockCompanyService = vi.hoisted(() => ({
 const mockLogActivity = vi.hoisted(() => vi.fn());
 const mockPublishActivity = vi.hoisted(() => vi.fn());
 const mockReadIdleSleepSafety = vi.hoisted(() => vi.fn());
+const mockTelemetrySetting = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
 
 function registerModuleMocks() {
   vi.doMock("../services/idle-sleep-safety.js", () => ({ readIdleSleepSafety: mockReadIdleSleepSafety }));
+  vi.doMock("../telemetry-setting.js", () => ({
+    readTelemetrySetting: mockTelemetrySetting.read,
+    writeTelemetrySetting: mockTelemetrySetting.write,
+  }));
   vi.doMock("../services/index.js", () => ({
     companyService: () => mockCompanyService,
     heartbeatService: () => mockHeartbeatService,
@@ -581,6 +586,55 @@ describe("instance settings routes", () => {
       feedbackDataSharingPreference: "allowed",
     });
     expect(mockLogActivity).toHaveBeenCalledTimes(2);
+  });
+
+  describe("telemetry setting", () => {
+    const on = { enabled: true, active: true, lockedOffBy: null, editable: true };
+    const off = { enabled: false, active: false, lockedOffBy: null, editable: true };
+    beforeEach(() => {
+      mockTelemetrySetting.read.mockReset().mockReturnValue(on);
+      mockTelemetrySetting.write.mockReset().mockReturnValue(off);
+      mockInstanceSettingsService.listCompanyIds.mockResolvedValue(["company-1", "company-2"]);
+    });
+
+    it("lets the local board turn telemetry off and records it for every company", async () => {
+      const app = createApp(localAdminActor());
+      expect((await request(app).get("/api/instance/settings/telemetry").expect(200)).body).toEqual(on);
+
+      const res = await request(app).put("/api/instance/settings/telemetry").send({ enabled: false }).expect(200);
+      expect(res.body).toEqual(off);
+      expect(mockTelemetrySetting.write).toHaveBeenCalledWith(false);
+      expect(mockLogActivity.mock.calls.map(([, input]) => input)).toEqual(["company-1", "company-2"].map((companyId) =>
+        expect.objectContaining({
+          companyId,
+          action: "instance.settings.telemetry_updated",
+          entityType: "instance_settings",
+          entityId: "telemetry",
+          details: { enabled: false },
+        })));
+    });
+
+    it("does not record a save that changed nothing", async () => {
+      mockTelemetrySetting.write.mockReturnValue(on);
+      await request(createApp(localAdminActor())).put("/api/instance/settings/telemetry").send({ enabled: true }).expect(200);
+      expect(mockLogActivity).not.toHaveBeenCalled();
+    });
+
+    it("lets a company member read it but only an instance admin change it", async () => {
+      const app = createApp({ type: "board", userId: "user-1", source: "session", isInstanceAdmin: false, companyIds: ["company-1"] });
+      await request(app).get("/api/instance/settings/telemetry").expect(200);
+      await request(app).put("/api/instance/settings/telemetry").send({ enabled: true }).expect(403);
+      expect(mockTelemetrySetting.write).not.toHaveBeenCalled();
+    });
+
+    it("refuses agents and malformed bodies", async () => {
+      await request(createApp({ type: "agent", agentId: "agent-1", companyId: "company-1" }))
+        .put("/api/instance/settings/telemetry").send({ enabled: false }).expect(403);
+      const app = createApp(localAdminActor());
+      await request(app).put("/api/instance/settings/telemetry").send({ enabled: "no" }).expect(400);
+      await request(app).put("/api/instance/settings/telemetry").send({ enabled: false, endpoint: "https://example.test" }).expect(400);
+      expect(mockTelemetrySetting.write).not.toHaveBeenCalled();
+    });
   });
 
   it("allows non-admin board users to read general settings", async () => {
