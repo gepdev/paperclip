@@ -1,12 +1,28 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { Agent, CharacterState } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { AGENT_FLOOR_STATES, layoutAgentFloor, projectAgentFloorPoint, type AgentFloorPad, type AgentFloorState } from "../lib/agent-floor";
+import { issuesApi } from "../api/issues";
+import type { LiveRunForIssue } from "../api/heartbeats";
+import {
+  AGENT_FLOOR_STATES,
+  agentFloorChanges,
+  agentFloorPose,
+  layoutAgentFloor,
+  projectAgentFloorPoint,
+  type AgentFloorPad,
+  type AgentFloorRun,
+  type AgentFloorState,
+} from "../lib/agent-floor";
+import { queryKeys } from "../lib/queryKeys";
 import { agentStatusVar } from "../lib/status-colors";
 import { agentUrl, formatCents } from "../lib/utils";
+import { AgentRunCard } from "./ActiveAgentsPanel";
 import { AgentAvatar } from "./AgentAvatar";
+import { useLiveRunTranscripts } from "./transcript/useLiveRunTranscripts";
 
 // Scene geometry, in CSS pixels at full size. The floor is tilted and turned
 // 45°, so the scene is (width + depth) / √2 wide on screen.
@@ -24,8 +40,15 @@ function padRise(pad: AgentFloorPad): number {
   return Math.round(MIN_RISE + pad.rise * (MAX_RISE - MIN_RISE));
 }
 
+// How long a character shows a finished run, and how long a task takes to change hands (see .agent-floor-handoff).
+const FINISHED_POSE_MS = 6_000;
+const HANDOFF_MS = 1_200;
+const PEEK_MAX_CHUNKS = 40;
+
 const stateLabel: Record<AgentFloorState, string> = { running: "Running", error: "Error", paused: "Paused", idle: "Idle" };
-const statePose: Record<AgentFloorState, CharacterState> = { running: "working", error: "confused", paused: "sleepy", idle: "rest" };
+
+type FloorRun = AgentFloorRun | LiveRunForIssue;
+const isLiveRun = (run: FloorRun | undefined): run is LiveRunForIssue => !!run && typeof run.id === "string" && "agentName" in run;
 
 function padLabel(pad: AgentFloorPad, issueTitle: string | undefined): string {
   const parts = [`${pad.agent.name}: ${stateLabel[pad.state].toLowerCase()}`];
@@ -34,7 +57,40 @@ function padLabel(pad: AgentFloorPad, issueTitle: string | undefined): string {
   return parts.join(", ");
 }
 
-function FloorPad({ pad, issueTitle }: { pad: AgentFloorPad; issueTitle: string | undefined }) {
+/** The live transcript of one run, in the card the dashboard already uses for runs. */
+function AgentFloorPeek({ companyId, run, onClose }: { companyId: string; run: LiveRunForIssue; onClose: () => void }) {
+  const runs = useMemo(() => [run], [run]);
+  const { transcriptByRun, hasOutputForRun } = useLiveRunTranscripts({ runs, companyId, maxChunksPerRun: PEEK_MAX_CHUNKS });
+  const issue = useQuery({
+    queryKey: queryKeys.issues.detail(run.issueId ?? "none"),
+    queryFn: () => issuesApi.get(run.issueId!),
+    enabled: !!run.issueId,
+  });
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>{run.agentName}</DialogTitle>
+        <AgentRunCard
+          companyId={companyId}
+          run={run}
+          issue={issue.data}
+          transcript={transcriptByRun.get(run.id)}
+          hasOutput={hasOutputForRun(run.id)}
+          showTranscript
+          issueLoadFailed={issue.isError}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FloorPad({ pad, pose, issueTitle, onPeek }: {
+  pad: AgentFloorPad;
+  pose: CharacterState;
+  issueTitle: string | undefined;
+  /** Opens the agent's live transcript; absent when it has no run to show. */
+  onPeek?: () => void;
+}) {
   const { agent, state } = pad;
   const style = {
     "--pad-col": pad.col,
@@ -42,17 +98,28 @@ function FloorPad({ pad, issueTitle }: { pad: AgentFloorPad; issueTitle: string 
     "--pad-rise": `${padRise(pad)}px`,
     "--pad-color": `var(${agentStatusVar[state]})`,
   } as CSSProperties;
+  const faces = (
+    <>
+      <span className="agent-floor-face agent-floor-left" />
+      <span className="agent-floor-face agent-floor-front" />
+      <span className="agent-floor-face agent-floor-top" />
+      <span className="agent-floor-figure">
+        <AgentAvatar agent={agent} size={AVATAR} pose={pose} muted={state === "paused"} loading="eager" />
+      </span>
+    </>
+  );
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Link to={agentUrl(agent)} className="agent-floor-pad" data-state={state} style={style} aria-label={padLabel(pad, issueTitle)}>
-          <span className="agent-floor-face agent-floor-left" />
-          <span className="agent-floor-face agent-floor-front" />
-          <span className="agent-floor-face agent-floor-top" />
-          <span className="agent-floor-figure">
-            <AgentAvatar agent={agent} size={AVATAR} pose={statePose[state]} muted={state === "paused"} loading="eager" />
-          </span>
-        </Link>
+        {onPeek ? (
+          <button type="button" className="agent-floor-pad" data-state={state} data-pose={pose} style={style} aria-label={`${padLabel(pad, issueTitle)}. Show the live transcript`} onClick={onPeek}>
+            {faces}
+          </button>
+        ) : (
+          <Link to={agentUrl(agent)} className="agent-floor-pad" data-state={state} data-pose={pose} style={style} aria-label={padLabel(pad, issueTitle)}>
+            {faces}
+          </Link>
+        )}
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={6}>
         <div className="space-y-0.5 text-left">
@@ -75,16 +142,50 @@ function FloorPad({ pad, issueTitle }: { pad: AgentFloorPad; issueTitle: string 
 
 /**
  * The agents as an isometric floor: one pad each, running agents at the front.
- * Colour is the agent's state, the character's pose repeats it, and pad height
- * is the month's spend. Built from CSS 3D transforms on plain elements, so
- * every pad stays a link the keyboard can reach.
+ * Colour is the agent's state, the character's pose says what it is doing, and
+ * pad height is the month's spend. A task that passes from one agent to
+ * another travels between their pads, and a running agent opens its live
+ * transcript. Built from CSS 3D transforms on plain elements, so every pad
+ * stays a control the keyboard can reach.
  */
-export function AgentFloor({ agents, liveRuns, issueTitles }: {
+export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
   agents: readonly Agent[] | undefined;
-  liveRuns: readonly { agentId: string; issueId?: string | null }[] | undefined;
+  liveRuns: readonly FloorRun[] | undefined;
   issueTitles: ReadonlyMap<string, string>;
+  /** With a company, a running agent opens its live transcript instead of its page. */
+  companyId?: string | null;
 }) {
   const layout = useMemo(() => layoutAgentFloor(agents ?? [], liveRuns ?? []), [agents, liveRuns]);
+  const [justFinished, setJustFinished] = useState<ReadonlySet<string>>(() => new Set());
+  const [handoffs, setHandoffs] = useState<{ key: string; fromAgentId: string; toAgentId: string }[]>([]);
+  const [peekRunId, setPeekRunId] = useState<string | null>(null);
+  const previousRuns = useRef<readonly FloorRun[] | null>(null);
+  const timers = useRef(new Set<number>());
+  useEffect(() => () => { for (const timer of timers.current) window.clearTimeout(timer); }, []);
+  useEffect(() => {
+    if (!liveRuns) return;
+    const previous = previousRuns.current;
+    previousRuns.current = liveRuns;
+    // The first read is the state of things, not a change.
+    if (!previous) return;
+    const later = (run: () => void, ms: number) => {
+      const timer = window.setTimeout(() => { timers.current.delete(timer); run(); }, ms);
+      timers.current.add(timer);
+    };
+    const changes = agentFloorChanges(previous, liveRuns);
+    if (changes.finishedAgentIds.length) {
+      setJustFinished((current) => new Set([...current, ...changes.finishedAgentIds]));
+      later(() => setJustFinished((current) => new Set([...current].filter((id) => !changes.finishedAgentIds.includes(id)))), FINISHED_POSE_MS);
+    }
+    const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (changes.handoffs.length && !still) {
+      const stamp = Date.now();
+      const started = changes.handoffs.map((handoff) => ({ ...handoff, key: `${handoff.issueId}:${stamp}` }));
+      setHandoffs((current) => [...current, ...started]);
+      later(() => setHandoffs((current) => current.filter((handoff) => !started.some((entry) => entry.key === handoff.key))), HANDOFF_MS);
+    }
+  }, [liveRuns]);
+  const peekRun = peekRunId ? liveRuns?.find((run) => run.id === peekRunId) : undefined;
   const frameRef = useRef<HTMLDivElement>(null);
   const [frameWidth, setFrameWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -110,6 +211,17 @@ export function AgentFloor({ agents, liveRuns, issueTitles }: {
   const counts = AGENT_FLOOR_STATES
     .map((state) => ({ state, count: layout.pads.filter((pad) => pad.state === state).length }))
     .filter((entry) => entry.count > 0);
+  /** Where a pad's character stands on screen, in scene pixels: flat overlays are placed from it. */
+  const figurePoint = (pad: AgentFloorPad) => {
+    const offset = (PITCH - PAD) / 2;
+    const point = projectAgentFloorPoint(
+      pad.col * PITCH + offset + PAD * FIGURE_ANCHOR - width / 2,
+      pad.row * PITCH + offset + PAD * (1 - FIGURE_ANCHOR) - depth / 2,
+      padRise(pad),
+      TILT_DEGREES,
+    );
+    return { left: sceneWidth / 2 + point.x, top: headroom + planeHeight / 2 + point.y };
+  };
 
   return (
     <div className="min-w-0">
@@ -139,23 +251,45 @@ export function AgentFloor({ agents, liveRuns, issueTitles }: {
               } as CSSProperties}
             >
               {layout.pads.map((pad) => (
-                <FloorPad key={pad.agent.id} pad={pad} issueTitle={pad.liveIssueId ? issueTitles.get(pad.liveIssueId) : undefined} />
+                <FloorPad
+                  key={pad.agent.id}
+                  pad={pad}
+                  pose={agentFloorPose(pad, justFinished.has(pad.agent.id))}
+                  issueTitle={pad.liveIssueId ? issueTitles.get(pad.liveIssueId) : undefined}
+                  onPeek={companyId && pad.liveRunId && isLiveRun(liveRuns?.find((run) => run.id === pad.liveRunId))
+                    ? () => setPeekRunId(pad.liveRunId)
+                    : undefined}
+                />
               ))}
             </div>
+            {/* A task changing hands, flat over the scene like the labels. */}
+            {handoffs.map((handoff) => {
+              const from = layout.pads.find((pad) => pad.agent.id === handoff.fromAgentId);
+              const to = layout.pads.find((pad) => pad.agent.id === handoff.toAgentId);
+              if (!from || !to) return null;
+              const start = figurePoint(from), end = figurePoint(to);
+              return (
+                <span
+                  key={handoff.key}
+                  className="agent-floor-handoff"
+                  aria-hidden="true"
+                  style={{
+                    "--handoff-from-x": `${start.left}px`,
+                    "--handoff-from-y": `${start.top - AVATAR / 2}px`,
+                    "--handoff-to-x": `${end.left}px`,
+                    "--handoff-to-y": `${end.top - AVATAR / 2}px`,
+                  } as CSSProperties}
+                />
+              );
+            })}
             {/* Names of the running agents, flat over the scene: text inside the 3D context renders unreliably. */}
             {layout.pads.filter((pad) => pad.state === "running").map((pad) => {
-              const offset = (PITCH - PAD) / 2;
-              const point = projectAgentFloorPoint(
-                pad.col * PITCH + offset + PAD * FIGURE_ANCHOR - width / 2,
-                pad.row * PITCH + offset + PAD * (1 - FIGURE_ANCHOR) - depth / 2,
-                padRise(pad),
-                TILT_DEGREES,
-              );
+              const point = figurePoint(pad);
               return (
                 <span
                   key={pad.agent.id}
                   className="agent-floor-label"
-                  style={{ left: sceneWidth / 2 + point.x, top: headroom + planeHeight / 2 + point.y - AVATAR - 4 }}
+                  style={{ left: point.left, top: point.top - AVATAR - 4 }}
                   aria-hidden="true"
                 >
                   {pad.agent.name}
@@ -165,6 +299,7 @@ export function AgentFloor({ agents, liveRuns, issueTitles }: {
           </div>
         </div>
       </TooltipProvider>
+      {companyId && isLiveRun(peekRun) ? <AgentFloorPeek companyId={companyId} run={peekRun} onClose={() => setPeekRunId(null)} /> : null}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-(length:--text-nano) text-muted-foreground">
         {counts.map((entry) => (
           <span key={entry.state} className="flex items-center gap-1">

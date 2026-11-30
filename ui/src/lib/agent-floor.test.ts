@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentFloorCells, agentFloorGrid, agentFloorState, layoutAgentFloor, projectAgentFloorPoint } from "./agent-floor";
+import { agentFloorCells, agentFloorGrid, agentFloorState, layoutAgentFloor, projectAgentFloorPoint, agentFloorChanges, agentFloorPose } from "./agent-floor";
 
 const agent = (id: string, status: string, spentMonthlyCents = 0) =>
   ({ id, name: id, status, spentMonthlyCents }) as Parameters<typeof layoutAgentFloor>[0][number];
@@ -70,5 +70,36 @@ describe("agent floor", () => {
     // Height lifts a point straight up on screen.
     close(projectAgentFloorPoint(0, 0, 40, 90), 0, -40);
     close(projectAgentFloorPoint(0, 0, 40, 0), 0, 0);
+  });
+});
+
+describe("what the floor shows changing", () => {
+  it("poses a character by what its agent is doing", () => {
+    expect(agentFloorPose({ state: "running", liveRunQueued: true }, false)).toBe("thinking");
+    expect(agentFloorPose({ state: "running", liveRunQueued: false }, false)).toBe("working");
+    expect(agentFloorPose({ state: "error", liveRunQueued: false }, true)).toBe("confused");
+    expect(agentFloorPose({ state: "paused", liveRunQueued: false }, false)).toBe("sleepy");
+    expect(agentFloorPose({ state: "idle", liveRunQueued: false }, true)).toBe("success");
+    expect(agentFloorPose({ state: "idle", liveRunQueued: false }, false)).toBe("rest");
+  });
+
+  it("prefers an agent's running run over one queued behind it", () => {
+    const layout = layoutAgentFloor(
+      [{ id: "a", name: "A", status: "running", spentMonthlyCents: 0 }],
+      [{ agentId: "a", id: "queued-run", status: "queued" }, { agentId: "a", id: "live-run", status: "running" }],
+    );
+    expect(layout.pads[0]).toMatchObject({ liveRunId: "live-run", liveRunQueued: false });
+  });
+
+  it("finds the agents whose run ended and the tasks that changed hands", () => {
+    const before = [{ agentId: "a", issueId: "task-1" }, { agentId: "b", issueId: "task-2" }, { agentId: "c", issueId: null }];
+    const after = [{ agentId: "b", issueId: "task-1" }, { agentId: "d", issueId: "task-3" }];
+    expect(agentFloorChanges(before, after)).toEqual({
+      finishedAgentIds: ["a", "c"],
+      handoffs: [{ issueId: "task-1", fromAgentId: "a", toAgentId: "b" }],
+    });
+    expect(agentFloorChanges(before, before)).toEqual({ finishedAgentIds: [], handoffs: [] });
+    // A second agent joining a task is not a handoff while the first still has it.
+    expect(agentFloorChanges([{ agentId: "a", issueId: "task-1" }], [{ agentId: "a", issueId: "task-1" }, { agentId: "b", issueId: "task-1" }]).handoffs).toEqual([]);
   });
 });
