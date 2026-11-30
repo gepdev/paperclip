@@ -18,9 +18,11 @@ export interface AgentAvatarProps {
   label?: string;
   pose?: CharacterState;
   muted?: boolean;
+  /** "eager" where the browser cannot tell the avatar is on screen, e.g. inside a 3D-transformed scene. */
+  loading?: "lazy" | "eager";
   className?: string;
 }
-export function AgentAvatar({ agent, appearance, size = 24, name, label, pose = "rest", muted = false, className }: AgentAvatarProps) {
+export function AgentAvatar({ agent, appearance, size = 24, name, label, pose = "rest", muted = false, loading = "lazy", className }: AgentAvatarProps) {
   const identity = resolveAgentAppearance(appearance ?? agent?.appearance, agent?.id);
   const src = agentAvatarUrl(identity, size, 1, pose, muted);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function AgentAvatar({ agent, appearance, size = 24, name, label, pose = 
       role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       {failedUrl === src ? <span className="text-xs text-muted-foreground">{initials}</span> :
         <img src={src} srcSet={identity.customAvatarAssetId ? undefined : `${agentAvatarUrl(identity, size, 2, pose, muted)} 2x`} alt="" width={size} height={size}
-          decoding="async" loading="lazy" className="size-full object-contain" onError={() => setFailedUrl(src)} />}
+          decoding="async" loading={loading} className="size-full object-contain" onError={() => setFailedUrl(src)} />}
     </span>
   );
 }

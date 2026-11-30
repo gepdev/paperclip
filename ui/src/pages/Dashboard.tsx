@@ -31,7 +31,10 @@ import { cn, formatCents } from "../lib/utils";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Bot, CircleDot, DollarSign, ShieldCheck, LayoutDashboard, PauseCircle } from "lucide-react";
 import { ActiveAgentsPanel } from "../components/ActiveAgentsPanel";
-import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart } from "../components/ActivityCharts";
+import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart, getLast14Days, summarizeRunActivity } from "../components/ActivityCharts";
+import { AgentFloor } from "../components/AgentFloor";
+import { ActiveProjectsPanel } from "../components/ActiveProjectsPanel";
+import { heartbeatsApi } from "../api/heartbeats";
 import { PageSkeleton } from "../components/PageSkeleton";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
 import { Card } from "@/components/ui/card";
@@ -207,6 +210,17 @@ export function Dashboard() {
     enabled: !!selectedCompanyId,
   });
 
+  // Shared with the sidebar's live indicator and kept current by live events.
+  const { data: liveRuns } = useQuery({
+    queryKey: queryKeys.liveRuns(selectedCompanyId!),
+    queryFn: () => heartbeatsApi.liveRunsForCompany(selectedCompanyId!),
+    enabled: !!selectedCompanyId,
+  });
+  const liveIssueIds = useMemo(
+    () => new Set((liveRuns ?? []).flatMap((run) => (run.issueId ? [run.issueId] : []))),
+    [liveRuns],
+  );
+
   const { data: companyMembers } = useQuery({
     queryKey: queryKeys.access.companyUserDirectory(selectedCompanyId!),
     queryFn: () => accessApi.listUserDirectory(selectedCompanyId!),
@@ -296,6 +310,12 @@ export function Dashboard() {
     return map;
   }, [issues]);
 
+  const issueTitles = useMemo(() => new Map((issues ?? []).map((issue) => [issue.id, issue.title])), [issues]);
+  const tasksCreatedInWindow = useMemo(() => {
+    const since = getLast14Days()[0]!;
+    return (issues ?? []).filter((issue) => new Date(issue.createdAt).toISOString().slice(0, 10) >= since).length;
+  }, [issues]);
+
   const agentName = (id: string | null) => {
     if (!id || !agents) return null;
     return agents.find((a) => a.id === id)?.name ?? null;
@@ -338,6 +358,7 @@ export function Dashboard() {
   // empty one cached before the first hire, and the banner's "Create one here"
   // opens the same agent step the offer does.
   const hasNoAgents = agents !== undefined && !agentsRefreshing && agents.length === 0;
+  const runSummary = summarizeRunActivity(data?.runActivity);
   const pausedBanner = derivePausedAgentBanner(agents);
   const pausedImportedCount =
     pausedBanner?.kind === "imported" ? pausedBanner.pausedImportedAgentIds.length : 0;
@@ -477,8 +498,17 @@ export function Dashboard() {
 
           <SmokeLabDashboardCard companyId={selectedCompanyId!} />
 
+          <div className="grid gap-4 xl:grid-cols-5">
+            <div className="min-w-0 xl:col-span-3">
+              <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} />
+            </div>
+            <div className="min-w-0 xl:col-span-2">
+              <ActiveProjectsPanel projects={projects} issues={issues} liveIssueIds={liveIssueIds} />
+            </div>
+          </div>
+
           <div className={cn("grid grid-cols-2 gap-4", SHOW_TASK_PRIORITY_UI ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
-            <ChartCard title="Run Activity" subtitle="Last 14 days">
+            <ChartCard title="Run Activity" subtitle="Last 14 days" value={`${runSummary.total} run${runSummary.total === 1 ? "" : "s"}`}>
               <RunActivityChart activity={data.runActivity} />
             </ChartCard>
             {/* PAP-411: "Tasks by Priority" chart hidden behind SHOW_TASK_PRIORITY_UI. */}
@@ -487,10 +517,10 @@ export function Dashboard() {
                 <PriorityChart issues={issues ?? []} />
               </ChartCard>
             )}
-            <ChartCard title="Tasks by Status" subtitle="Last 14 days">
+            <ChartCard title="Tasks by Status" subtitle="Created in the last 14 days" value={issues ? `${tasksCreatedInWindow} task${tasksCreatedInWindow === 1 ? "" : "s"}` : undefined}>
               <IssueStatusChart issues={issues ?? []} />
             </ChartCard>
-            <ChartCard title="Success Rate" subtitle="Last 14 days">
+            <ChartCard title="Success Rate" subtitle="Last 14 days" value={runSummary.successRate === null ? undefined : `${Math.round(runSummary.successRate * 100)}%`}>
               <SuccessRateChart activity={data.runActivity} />
             </ChartCard>
           </div>
