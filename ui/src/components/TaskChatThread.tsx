@@ -152,6 +152,7 @@ import {
   TaskChatBlockerLinks,
   TaskChatLiveWorkLinks,
 } from "@/components/task-chat/TaskChatBlockerLinks";
+import { TaskChatRecoveryNotices } from "@/components/task-chat/TaskChatRecoveryNotices";
 import { buildDocumentAnnotationHash } from "@/lib/document-annotation-hash";
 import {
   documentDisplayTitle,
@@ -2604,6 +2605,18 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     ) : null
   ) : null;
 
+  // The recovery control and the reason nothing is running close the thread,
+  // as in the classic thread. A blocked task already names its blockers above.
+  const showBlockedNotice = issueStatus !== "blocked"
+    && (props.successfulRunHandoff != null || blockedBy.some((blocker) => blocker.status !== "done" && blocker.status !== "cancelled"));
+  const recoveryNotices = showComposer && (props.recoveryAction || showBlockedNotice) ? (
+    <TaskChatRecoveryNotices
+      thread={props}
+      hasLiveRun={Boolean(activeRun) || (liveRuns?.length ?? 0) > 0}
+      showBlockedNotice={showBlockedNotice}
+    />
+  ) : null;
+
   // Status-pill inputs for the tail (PAP-461, A1): the run's start, its finish
   // (once terminal), and the "called N tools" summary. Memoized on the
   // transcript content key so the O(n) tool count is not re-walked every render
@@ -3471,6 +3484,16 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                             {bottomBlockerLinks}
                           </div>
                         ) : null}
+                        {recoveryNotices ? (
+                          <div
+                            className={cn(
+                              "mx-auto w-full max-w-(--tc-shell-max-w) px-4 pb-4",
+                              streamlinedUiEnabled && "md:px-0",
+                            )}
+                          >
+                            {recoveryNotices}
+                          </div>
+                        ) : null}
                       </div>
                     ) : (
                       <RunFileCardsContext.Provider value={runFileCards}>
@@ -3507,7 +3530,8 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                         tail={
                           tailRunId ||
                           optimisticRunnerStartup ||
-                          bottomBlockerLinks ? (
+                          bottomBlockerLinks ||
+                          recoveryNotices ? (
                             <>
                               {tailRunId || optimisticRunnerStartup ? (
                                 <div data-testid="task-chat-live-transcript">
@@ -3601,6 +3625,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                                 </div>
                               ))}
                               {bottomBlockerLinks}
+                              {recoveryNotices ? <div className="mt-4">{recoveryNotices}</div> : null}
                             </>
                           ) : null
                         }

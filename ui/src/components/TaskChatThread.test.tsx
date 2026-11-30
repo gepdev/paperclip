@@ -115,6 +115,10 @@ vi.mock("@/lib/router", () => ({
     </a>
   ),
 }));
+// The blocked notice links its blockers through the router; this suite has none.
+vi.mock("@/components/IssueLinkQuicklook", () => ({
+  IssueLinkQuicklook: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+}));
 vi.mock("@/components/MarkdownEditor", () => ({
   MarkdownEditor: forwardRef(function MockMarkdownEditor(
     { value, onChange }: { value: string; onChange: (value: string) => void },
