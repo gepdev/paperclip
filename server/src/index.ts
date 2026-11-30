@@ -139,7 +139,8 @@ import {
   closeDedicatedDbConnections,
 } from "@paperclipai/db";
 import detectPort from "detect-port";
-import { createApp } from "./app.js";
+import { createApp, shouldEnablePrivateHostnameGuard } from "./app.js";
+import { resolvePrivateHostnameAllowSet } from "./middleware/private-hostname-guard.js";
 import { serverDatabaseClientOptions } from "./services/controller-process-identity.js";
 import { installRunIntakeStallWatch, stopRunIntakeStallWatch } from "./services/run-intake-stall-watch.js";
 import { drainHttpRequestWork } from "./middleware/idle-admission.js";
@@ -1098,6 +1099,13 @@ async function startServerWithDatabaseTeardown(
   });
   const liveEventsWebSocketServer = setupLiveEventsWebSocketServer(server, db as any, {
     deploymentMode: config.deploymentMode,
+    privateHostnames: shouldEnablePrivateHostnameGuard({
+      deploymentMode: config.deploymentMode,
+      deploymentExposure: config.deploymentExposure,
+    })
+      ? resolvePrivateHostnameAllowSet({ allowedHostnames: config.allowedHostnames, bindHost: config.host })
+      : undefined,
+    trustProxy: app.get("trust proxy fn"),
     subscribeInvalidation: deploymentHints?.subscribeCompany,
     resolveSessionFromHeaders,
     // Cloud-proxied browsers carry trusted x-paperclip-cloud-* headers instead

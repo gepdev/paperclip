@@ -16,6 +16,8 @@ import { recentSubtaskParents } from "./recent-subtask-parents.js";
 import { taskToastEligible } from "./task-toast-eligibility.js";
 import { subscribeCompanyLiveEvents } from "../services/live-events.js";
 import { trackIdleWork } from "../services/task-admission.js";
+import { isTrustedUpgradeOrigin, type TrustProxyFn } from "../middleware/board-mutation-guard.js";
+import { isAllowedUpgradeHost } from "../middleware/private-hostname-guard.js";
 import { createLiveRunEventRedactor } from "../services/live-run-event-redaction.js";
 
 interface WsSocket {
@@ -147,6 +149,7 @@ async function authorizeUpgrade(
     deploymentMode: DeploymentMode;
     resolveSessionFromHeaders?: (headers: Headers) => Promise<BetterAuthSessionResult | null>;
     resolveCloudActor?: (req: IncomingMessage) => Promise<CloudUpgradeActor | null>;
+    trustProxy?: TrustProxyFn;
   },
 ): Promise<UpgradeContext | null> {
   const queryToken = url.searchParams.get("token")?.trim() ?? "";
@@ -156,6 +159,9 @@ async function authorizeUpgrade(
   // Browser board context has no bearer token in local_trusted and authenticated modes.
   if (!token) {
     if (opts.deploymentMode === "local_trusted") {
+      // The implicit board is ambient authority: any page the browser has
+      // open could otherwise claim it.
+      if (!isTrustedUpgradeOrigin(req, opts.trustProxy)) return null;
       if (!(await localAgentProcessBoundary().grantsImplicitBoard(req.socket))) return null;
       return {
         companyId,
@@ -189,6 +195,7 @@ async function authorizeUpgrade(
       return null;
     }
 
+    if (!isTrustedUpgradeOrigin(req, opts.trustProxy)) return null;
     const session = await opts.resolveSessionFromHeaders(headersFromIncomingMessage(req));
     const userId = session?.user?.id;
     if (!userId) return null;
@@ -260,6 +267,10 @@ export function setupLiveEventsWebSocketServer(
      * deployments; self-hosted instances leave it unset.
      */
     resolveCloudActor?: (req: IncomingMessage) => Promise<CloudUpgradeActor | null>;
+    /** The Host allow-list of a private deployment; unset where the HTTP gate is off. */
+    privateHostnames?: Set<string>;
+    /** Express's compiled TRUST_PROXY setting, so only a trusted proxy names the forwarded host. */
+    trustProxy?: TrustProxyFn;
   },
 ) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
@@ -486,12 +497,18 @@ export function setupLiveEventsWebSocketServer(
       return;
     }
 
+    if (opts.privateHostnames && !isAllowedUpgradeHost(req, opts.privateHostnames)) {
+      rejectUpgrade(socket, "403 Forbidden", "forbidden");
+      return;
+    }
+
     // Upgrade admission precedes this async authentication. An idle hold or
     // socket close must not make its accepted database writes disappear.
     void trackIdleWork(authorizeUpgrade(db, req, companyId, url, {
       deploymentMode: opts.deploymentMode,
       resolveSessionFromHeaders: opts.resolveSessionFromHeaders,
       resolveCloudActor: opts.resolveCloudActor,
+      trustProxy: opts.trustProxy,
     })
       .then((context) => {
         if (!context) {
