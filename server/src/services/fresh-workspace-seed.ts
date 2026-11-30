@@ -1,4 +1,4 @@
-import { execFile as execFileCallback } from "node:child_process";
+import { execFile as execFileCallback, spawn } from "node:child_process";
 import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -13,6 +13,49 @@ import { workspaceGitOperationScheduler } from "./workspace-git-operation-schedu
 const execFile = promisify(execFileCallback);
 const gitOptions = { timeout: 120_000, maxBuffer: 1024 * 1024 };
 const PRIOR_WORKSPACE_FILE_LIMIT = 50;
+/** Copying a repository takes as long as its size asks. While Git reports
+ * progress the copy is working; only silence this long means it is stuck. */
+const SEED_COPY_SILENCE_MS = 120_000;
+const SEED_COPY_MAX_MS = 60 * 60_000;
+const OUTPUT_TAIL_BYTES = 8 * 1024;
+
+/**
+ * Runs a command that reports progress on stderr, such as `git clone
+ * --progress`. A limit on total time fails a large repository that is copying
+ * normally, so the command is stopped only when it writes nothing for
+ * `idleMs`, or runs longer than `maxMs`. Rejects like `execFile`: the message
+ * starts with "Command failed:" and carries the end of what the command
+ * wrote, with `code` and `stderr` on the error.
+ */
+export function runUntilSilent(command: string, args: string[], limits: { idleMs: number; maxMs: number }): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, LC_ALL: "C" } });
+    let tail = "";
+    let stopped: string | null = null;
+    const stop = (reason: string) => {
+      stopped ??= reason;
+      child.kill("SIGTERM");
+      // A child that ignores the request still ends.
+      setTimeout(() => child.kill("SIGKILL"), 5_000).unref();
+    };
+    let idle = setTimeout(() => stop(`reported no progress for ${limits.idleMs} ms`), limits.idleMs);
+    const overall = setTimeout(() => stop(`ran longer than ${limits.maxMs} ms`), limits.maxMs);
+    child.stderr.on("data", (chunk: Buffer) => {
+      tail = (tail + chunk.toString("utf8")).slice(-OUTPUT_TAIL_BYTES);
+      clearTimeout(idle);
+      if (!stopped) idle = setTimeout(() => stop(`reported no progress for ${limits.idleMs} ms`), limits.idleMs);
+    });
+    const finish = (code: number | null, cause?: Error) => {
+      clearTimeout(idle);
+      clearTimeout(overall);
+      if (code === 0 && !stopped && !cause) return resolve();
+      const detail = [stopped ? `Stopped: it ${stopped}.` : cause?.message, tail.trim()].filter(Boolean).join("\n");
+      reject(Object.assign(new Error(`Command failed: ${[command, ...args].join(" ")}\n${detail}`), { code, stderr: tail }));
+    };
+    child.once("error", error => finish(null, error));
+    child.once("close", code => finish(code));
+  });
+}
 
 /** R2: a fresh attempt starts from committed files, so it must say where the
  * previous attempt's files are. The source directory is retained unmodified.
@@ -125,8 +168,10 @@ export async function materializeFreshWorkspaceSeed(input: {
       const resolved = await execFile("git", ["-C", input.sourceCwd, "rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], gitOptions);
       commit = resolved.stdout.trim();
       if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error("Invalid fresh workspace seed commit");
-      await execFile("git", ["clone", "--no-local", "--no-checkout", "--", input.sourceCwd, staging], gitOptions);
-      await execFile("git", ["-C", staging, "-c", "core.hooksPath=/dev/null", "checkout", "--detach", commit], gitOptions);
+      // The two steps that copy the repository: bounded by silence, not by size.
+      const copyLimits = { idleMs: SEED_COPY_SILENCE_MS, maxMs: SEED_COPY_MAX_MS };
+      await runUntilSilent("git", ["clone", "--progress", "--no-local", "--no-checkout", "--", input.sourceCwd, staging], copyLimits);
+      await runUntilSilent("git", ["-C", staging, "-c", "core.hooksPath=/dev/null", "checkout", "--progress", "--detach", commit], copyLimits);
       // The old local directory is not a publication target for this attempt.
       await execFile("git", ["-C", staging, "remote", "remove", "origin"], gitOptions);
       if (input.repoUrl) await execFile("git", ["-C", staging, "remote", "add", "origin", input.repoUrl], gitOptions);
