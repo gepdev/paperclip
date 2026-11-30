@@ -118,5 +118,7 @@ describe("BreadcrumbContext", () => {
   it("omits blank company names from page titles", () => {
     expect(buildDocumentTitle([{ label: "Inbox" }], "  ")).toBe("Inbox • Paperclip");
     expect(buildDocumentTitle([], null)).toBe("Paperclip");
+    expect(buildDocumentTitle([{ label: "Tasks" }], "Acme", 3)).toBe("(3) Tasks • Acme • Paperclip");
+    expect(buildDocumentTitle([{ label: "Tasks" }], "Acme", 0)).toBe("Tasks • Acme • Paperclip");
   });
 });
