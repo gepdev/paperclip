@@ -51,6 +51,9 @@ export async function agentExecutionsHaveStopped(db: Db, agentIds: string[]) {
     }
     if (processAlive || groupAlive) return false;
     if (run.status !== "cancelled" || !run.startedAt) continue;
+    // The dispatch gate cancels a suppressed disposition repair after the dispatch claim and before
+    // the adapter is entered: nothing ran, so no stop record will ever arrive.
+    if (run.errorCode === "legacy_disposition_repair_suppressed" && !run.processPid && !run.processGroupId) continue;
     if (run.runtimeMode === "native" && !run.processPid && !run.processGroupId &&
         !await hasNativeLocalProcessStop(db, run.companyId, run.id) &&
         !await isCancelledNativeStartup(db, run, coordinators.find(row => row.runId === run.id))) return false;

@@ -499,6 +499,18 @@ const support = external ? { supported: true } : await getEmbeddedPostgresTestSu
     expect((await current(agent.id)).lifecycleState).toBe("terminated");
   });
 
+  it("counts a run cancelled at the dispatch gate as stopped", async () => {
+    const agent = await hire();
+    // The gate cancels after the dispatch claim and before the adapter is entered: no process ever existed.
+    const [run] = await db.insert(heartbeatRuns).values({ companyId, agentId: agent.id,
+      status: "cancelled", invocationSource: "automation", runtimeMode: "legacy", executionStage: "settled",
+      startedAt: new Date(), finishedAt: new Date(), errorCode: "cancelled",
+      runnerProfileJson: { adapterDispatch: { adapterType: "claude_local" } } }).returning();
+    expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(false);
+    await db.update(heartbeatRuns).set({ errorCode: "legacy_disposition_repair_suppressed" }).where(eq(heartbeatRuns.id, run.id));
+    expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(true);
+  });
+
   it("does not cancel a reporting agent when its manager pauses", async () => {
     const parent = await hire();
     const [child] = await db.insert(agents).values({ companyId, name: "Report", reportsTo: parent.id,
