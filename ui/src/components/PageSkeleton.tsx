@@ -17,8 +17,6 @@ export function PageSkeleton({ variant = "list", collectionHeading }: PageSkelet
   if (variant === "dashboard") {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-32 w-full border border-border" />
-
         <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-24 w-full" />

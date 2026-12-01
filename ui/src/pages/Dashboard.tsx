@@ -29,7 +29,6 @@ import { timeAgo } from "../lib/timeAgo";
 import { cn, formatCents } from "../lib/utils";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Bot, CircleDot, DollarSign, ShieldCheck, LayoutDashboard, PauseCircle } from "lucide-react";
-import { ActiveAgentsPanel } from "../components/ActiveAgentsPanel";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart, getLast14Days, summarizeRunActivity } from "../components/ActivityCharts";
 import { AgentFloor } from "../components/AgentFloor";
 import { ActiveProjectsPanel } from "../components/ActiveProjectsPanel";
@@ -411,8 +410,6 @@ export function Dashboard() {
           </button>
         </div>
       )}
-
-      <ActiveAgentsPanel companyId={selectedCompanyId!} dedupeLinkedTasks />
 
       {data && (
         <>
