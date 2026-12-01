@@ -156,3 +156,147 @@ export function projectAgentFloorPoint(x: number, y: number, z: number, tiltDegr
   const turnedY = (y - x) / Math.SQRT2;
   return { x: turnedX, y: turnedY * Math.cos(tilt) - z * Math.sin(tilt) };
 }
+
+/**
+ * Where a project's tower stands in the lane behind the agents: the corner
+ * farthest from the viewer, or a place along one of the two back edges,
+ * counted from that corner.
+ */
+export interface AgentFloorTowerSlot {
+  side: "corner" | "left" | "right";
+  index: number;
+}
+
+/** A project as the floor reads it: a row of `rankActiveProjects`. */
+export interface AgentFloorProjectRow {
+  project: { id: string; name: string };
+  counts: { done: number };
+  total: number;
+  liveCount: number;
+}
+
+export interface AgentFloorTower<R extends AgentFloorProjectRow = AgentFloorProjectRow> {
+  row: R;
+  slot: AgentFloorTowerSlot;
+  /** 0..1 share of the tallest tower: the square root of the project's task count over the largest. */
+  size: number;
+  /** 0..1 share of the project's tasks that are done: the solid part of the tower. */
+  doneShare: number;
+}
+
+export const AGENT_FLOOR_MAX_TOWERS = 5;
+
+/**
+ * Stands the projects in progress behind the agents, the largest in the far
+ * corner and the others outward on alternating sides. Size, not activity,
+ * decides the place: a tower then stays put while work moves, and no tower
+ * hides a taller one's name. Takes the rows in order of activity and keeps as
+ * many as the two back edges hold.
+ */
+export function layoutAgentFloorTowers<R extends AgentFloorProjectRow>(
+  rows: readonly R[],
+  cols: number,
+  gridRows: number,
+): AgentFloorTower<R>[] {
+  if (cols <= 0 || gridRows <= 0) return [];
+  const kept = rows
+    .slice(0, Math.min(AGENT_FLOOR_MAX_TOWERS, cols + gridRows + 1))
+    .sort((a, b) => b.total - a.total || a.project.name.localeCompare(b.project.name));
+  const maxTotal = Math.max(1, ...kept.map((row) => row.total));
+  const next = { left: 0, right: 0 };
+  return kept.map((row, index) => {
+    let slot: AgentFloorTowerSlot = { side: "corner", index: 0 };
+    if (index > 0) {
+      const preferred = index % 2 === 1 ? "left" : "right";
+      const other = preferred === "left" ? "right" : "left";
+      const room = { left: cols, right: gridRows };
+      const side = next[preferred] < room[preferred] ? preferred : other;
+      slot = { side, index: next[side] };
+      next[side] += 1;
+    }
+    return {
+      row,
+      slot,
+      size: Math.sqrt(Math.max(0, row.total) / maxTotal),
+      doneShare: row.total > 0 ? Math.min(1, Math.max(0, row.counts.done / row.total)) : 0,
+    };
+  });
+}
+
+/** The floor plane in pixels: agent cells of `pitch`, behind them a lane of `lane` for the towers. */
+export interface AgentFloorPlane {
+  pitch: number;
+  lane: number;
+  cols: number;
+  rows: number;
+}
+
+/** The centre of an agent's cell, from the plane's top-left corner. */
+export function agentFloorCellCentre(plane: AgentFloorPlane, col: number, row: number): { x: number; y: number } {
+  return { x: (col + 0.5) * plane.pitch, y: plane.lane + (row + 0.5) * plane.pitch };
+}
+
+/** The centre of a tower's place in the lane, from the plane's top-left corner. */
+export function agentFloorTowerCentre(plane: AgentFloorPlane, slot: AgentFloorTowerSlot): { x: number; y: number } {
+  const edge = plane.cols * plane.pitch;
+  if (slot.side === "left") return { x: edge - (slot.index + 0.5) * plane.pitch, y: plane.lane / 2 };
+  if (slot.side === "right") return { x: edge + plane.lane / 2, y: plane.lane + (slot.index + 0.5) * plane.pitch };
+  return { x: edge + plane.lane / 2, y: plane.lane / 2 };
+}
+
+/**
+ * The line from an agent's pad to its project's tower. It leaves the pad for
+ * the nearest line between cells and follows those lines to the lane, so it
+ * never runs under another agent. `shift` moves the shared stretches aside:
+ * lines to different towers then lie next to each other, not on top.
+ */
+export function agentFloorConduit(
+  plane: AgentFloorPlane,
+  cell: { col: number; row: number },
+  slot: AgentFloorTowerSlot,
+  shift = 0,
+): { x: number; y: number }[] {
+  const from = agentFloorCellCentre(plane, cell.col, cell.row);
+  const to = agentFloorTowerCentre(plane, slot);
+  const points = [from];
+  if (slot.side === "right") {
+    const between = plane.lane + (to.y > from.y ? cell.row + 1 : cell.row) * plane.pitch + shift;
+    const edge = plane.cols * plane.pitch + shift;
+    points.push({ x: from.x, y: between }, { x: edge, y: between }, { x: edge, y: to.y });
+  } else {
+    const between = (to.x > from.x ? cell.col + 1 : cell.col) * plane.pitch + shift;
+    const edge = plane.lane + shift;
+    points.push({ x: between, y: from.y }, { x: between, y: edge }, { x: to.x, y: edge });
+  }
+  points.push(to);
+  return points.filter((point, index) => index === 0 || point.x !== points[index - 1]!.x || point.y !== points[index - 1]!.y);
+}
+
+const TEAM_STATUSES = new Set(["in_progress", "in_review", "blocked", "todo"]);
+
+/**
+ * The agents on each project: those running one of its tasks now and those an
+ * open task of it is assigned to.
+ */
+export function agentFloorProjectTeams(
+  issues: readonly { id: string; projectId: string | null; status: string; assigneeAgentId?: string | null }[],
+  liveRuns: readonly AgentFloorRun[],
+): Map<string, Set<string>> {
+  const teams = new Map<string, Set<string>>();
+  const projectByIssue = new Map<string, string>();
+  const join = (projectId: string, agentId: string) => {
+    const team = teams.get(projectId);
+    if (team) team.add(agentId);
+    else teams.set(projectId, new Set([agentId]));
+  };
+  for (const issue of issues) {
+    if (!issue.projectId) continue;
+    projectByIssue.set(issue.id, issue.projectId);
+    if (issue.assigneeAgentId && TEAM_STATUSES.has(issue.status)) join(issue.projectId, issue.assigneeAgentId);
+  }
+  for (const run of liveRuns) {
+    const projectId = run.issueId ? projectByIssue.get(run.issueId) : undefined;
+    if (projectId) join(projectId, run.agentId);
+  }
+  return teams;
+}

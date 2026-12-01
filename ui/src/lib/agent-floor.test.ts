@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { agentFloorCells, agentFloorGrid, agentFloorState, layoutAgentFloor, projectAgentFloorPoint, agentFloorChanges, agentFloorPose } from "./agent-floor";
+import {
+  agentFloorCells, agentFloorGrid, agentFloorState, layoutAgentFloor, projectAgentFloorPoint, agentFloorChanges, agentFloorPose,
+  agentFloorCellCentre, agentFloorConduit, agentFloorProjectTeams, agentFloorTowerCentre, layoutAgentFloorTowers,
+} from "./agent-floor";
 
 const agent = (id: string, status: string, spentMonthlyCents = 0) =>
   ({ id, name: id, status, spentMonthlyCents }) as Parameters<typeof layoutAgentFloor>[0][number];
@@ -101,5 +104,79 @@ describe("what the floor shows changing", () => {
     expect(agentFloorChanges(before, before)).toEqual({ finishedAgentIds: [], handoffs: [] });
     // A second agent joining a task is not a handoff while the first still has it.
     expect(agentFloorChanges([{ agentId: "a", issueId: "task-1" }], [{ agentId: "a", issueId: "task-1" }, { agentId: "b", issueId: "task-1" }]).handoffs).toEqual([]);
+  });
+});
+
+describe("the projects behind the agents", () => {
+  const row = (id: string, total: number, done = 0, liveCount = 0) => ({ project: { id, name: id }, counts: { done }, total, liveCount });
+  const plane = { pitch: 100, lane: 60, cols: 3, rows: 2 };
+
+  it("stands the largest project in the far corner and the others outward on alternating sides", () => {
+    const towers = layoutAgentFloorTowers([row("small", 4, 1), row("large", 100, 25), row("mid", 25, 25), row("tiny", 1)], 3, 3);
+    expect(towers.map((tower) => [tower.row.project.id, tower.slot.side, tower.slot.index])).toEqual([
+      ["large", "corner", 0], ["mid", "left", 0], ["small", "right", 0], ["tiny", "left", 1],
+    ]);
+    expect(towers.map((tower) => tower.size)).toEqual([1, 0.5, 0.2, 0.1]);
+    expect(towers.map((tower) => tower.doneShare)).toEqual([0.25, 1, 0.25, 0]);
+  });
+
+  it("keeps the most active projects when the back edges are short, and none without agents", () => {
+    const rows = [row("a", 1), row("b", 9), row("c", 4), row("d", 2), row("e", 3), row("f", 50), row("g", 60)];
+    // One agent: the corner and one place on each side.
+    expect(layoutAgentFloorTowers(rows, 1, 1).map((tower) => `${tower.row.project.id}:${tower.slot.side}${tower.slot.index}`))
+      .toEqual(["b:corner0", "c:left0", "a:right0"]);
+    expect(layoutAgentFloorTowers(rows, 3, 3).map((tower) => tower.row.project.id)).toEqual(["b", "c", "e", "d", "a"]);
+    // A side that is full hands its turn to the other.
+    expect(layoutAgentFloorTowers(rows, 3, 1).map((tower) => `${tower.slot.side}${tower.slot.index}`))
+      .toEqual(["corner0", "left0", "right0", "left1", "left2"]);
+    expect(layoutAgentFloorTowers(rows, 0, 0)).toEqual([]);
+    expect(layoutAgentFloorTowers([row("empty", 0)], 2, 2)[0]).toMatchObject({ size: 0, doneShare: 0 });
+  });
+
+  it("places cells below the lane and towers inside it", () => {
+    expect(agentFloorCellCentre(plane, 0, 0)).toEqual({ x: 50, y: 110 });
+    expect(agentFloorCellCentre({ ...plane, lane: 0 }, 2, 1)).toEqual({ x: 250, y: 150 });
+    expect(agentFloorTowerCentre(plane, { side: "corner", index: 0 })).toEqual({ x: 330, y: 30 });
+    expect(agentFloorTowerCentre(plane, { side: "left", index: 0 })).toEqual({ x: 250, y: 30 });
+    expect(agentFloorTowerCentre(plane, { side: "left", index: 2 })).toEqual({ x: 50, y: 30 });
+    expect(agentFloorTowerCentre(plane, { side: "right", index: 1 })).toEqual({ x: 330, y: 210 });
+  });
+
+  it("routes a conduit along the lines between cells, never through one", () => {
+    // To the back-left edge: out to the side nearer the tower, back to the lane, along it, in.
+    expect(agentFloorConduit(plane, { col: 0, row: 1 }, { side: "left", index: 0 })).toEqual([
+      { x: 50, y: 210 }, { x: 100, y: 210 }, { x: 100, y: 60 }, { x: 250, y: 60 }, { x: 250, y: 30 },
+    ]);
+    expect(agentFloorConduit(plane, { col: 2, row: 0 }, { side: "left", index: 2 })[1]).toEqual({ x: 200, y: 110 });
+    // To the back-right edge: out to the line nearer the tower, across to the edge, along it, in.
+    expect(agentFloorConduit(plane, { col: 0, row: 1 }, { side: "right", index: 0 })).toEqual([
+      { x: 50, y: 210 }, { x: 50, y: 160 }, { x: 300, y: 160 }, { x: 300, y: 110 }, { x: 330, y: 110 },
+    ]);
+    // The corner is reached like the back-left edge; a shift moves only the shared stretches.
+    expect(agentFloorConduit(plane, { col: 1, row: 0 }, { side: "corner", index: 0 }, -4)).toEqual([
+      { x: 150, y: 110 }, { x: 196, y: 110 }, { x: 196, y: 56 }, { x: 330, y: 56 }, { x: 330, y: 30 },
+    ]);
+    for (const slot of [{ side: "left", index: 1 }, { side: "right", index: 1 }, { side: "corner", index: 0 }] as const) {
+      const points = agentFloorConduit(plane, { col: 1, row: 1 }, slot);
+      // Every stretch runs along one axis.
+      for (let index = 1; index < points.length; index += 1) {
+        expect(points[index]!.x === points[index - 1]!.x || points[index]!.y === points[index - 1]!.y).toBe(true);
+      }
+    }
+  });
+
+  it("counts an agent on a project when it runs one of its tasks or holds an open one", () => {
+    const teams = agentFloorProjectTeams(
+      [
+        { id: "t1", projectId: "p1", status: "in_progress", assigneeAgentId: "a" },
+        { id: "t2", projectId: "p1", status: "done", assigneeAgentId: "b" },
+        { id: "t3", projectId: "p1", status: "backlog", assigneeAgentId: "c" },
+        { id: "t4", projectId: "p2", status: "blocked", assigneeAgentId: "a" },
+        { id: "t5", projectId: null, status: "todo", assigneeAgentId: "d" },
+        { id: "t6", projectId: "p2", status: "done" },
+      ],
+      [{ agentId: "e", issueId: "t6" }, { agentId: "f", issueId: "t5" }, { agentId: "g" }],
+    );
+    expect([...teams].map(([projectId, team]) => [projectId, [...team]])).toEqual([["p1", ["a"]], ["p2", ["a", "e"]]]);
   });
 });
