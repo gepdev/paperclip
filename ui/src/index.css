@@ -5503,16 +5503,25 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background-color: color-mix(in oklab, var(--muted) 50%, transparent);
+  /* The grid of the agents' cells, then the lane the projects stand in: a band along each back edge. */
   background-image:
     linear-gradient(to right, color-mix(in oklab, var(--border) 70%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in oklab, var(--border) 70%, transparent) 1px, transparent 1px);
-  background-size: var(--agent-floor-pitch) var(--agent-floor-pitch);
+    linear-gradient(to bottom, color-mix(in oklab, var(--border) 70%, transparent) 1px, transparent 1px),
+    linear-gradient(color-mix(in oklab, var(--foreground) 5%, transparent) 0 0),
+    linear-gradient(color-mix(in oklab, var(--foreground) 5%, transparent) 0 0);
+  background-size:
+    var(--agent-floor-pitch) var(--agent-floor-pitch),
+    var(--agent-floor-pitch) var(--agent-floor-pitch),
+    100% var(--agent-floor-lane, 0px),
+    var(--agent-floor-lane, 0px) calc(100% - var(--agent-floor-lane, 0px));
+  background-position: 0 var(--agent-floor-lane, 0px), 0 var(--agent-floor-lane, 0px), left top, right bottom;
+  background-repeat: repeat, repeat, no-repeat, no-repeat;
 }
 .agent-floor-pad {
   position: absolute;
   display: block;
   left: calc(var(--pad-col) * var(--agent-floor-pitch) + (var(--agent-floor-pitch) - var(--agent-floor-pad)) / 2);
-  top: calc(var(--pad-row) * var(--agent-floor-pitch) + (var(--agent-floor-pitch) - var(--agent-floor-pad)) / 2);
+  top: calc(var(--agent-floor-lane, 0px) + var(--pad-row) * var(--agent-floor-pitch) + (var(--agent-floor-pitch) - var(--agent-floor-pad)) / 2);
   width: var(--agent-floor-pad);
   height: var(--agent-floor-pad);
   transform-style: preserve-3d;
@@ -5567,9 +5576,11 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 .agent-floor-label {
   position: absolute;
   translate: -50% -100%;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
   max-width: calc(var(--spacing) * 40);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: var(--radius-sm);
   background: var(--foreground);
@@ -5580,8 +5591,9 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   line-height: calc(var(--spacing) * 4);
   pointer-events: none;
 }
-/* A task changing hands: a token that travels from one character to the other,
-   flat over the scene. AgentFloor.tsx removes it after the same 1.2s. */
+/* A task on its way: a token that travels from one character to the other, or
+   to its project's tower in the project's colour, flat over the scene.
+   AgentFloor.tsx removes it after the same 1.2s. */
 .agent-floor-handoff {
   position: absolute;
   left: 0;
@@ -5590,7 +5602,7 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   height: calc(var(--spacing) * 2.5);
   margin: calc(var(--spacing) * -1.25) 0 0 calc(var(--spacing) * -1.25);
   border-radius: var(--radius-sm);
-  background: var(--status-agent-running);
+  background: var(--handoff-color, var(--status-agent-running));
   box-shadow: 0 0 0 2px var(--card);
   pointer-events: none;
   animation: agent-floor-handoff 1.2s var(--motion-ease-standard) both;
@@ -5614,8 +5626,132 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   from { opacity: 0.9; }
   to { opacity: 0.15; }
 }
+/* ── The projects on the agent floor ───────────────────────────────────────
+   A project in progress is a tower in the lane behind the agents: solid up to
+   the share of its tasks that are done (--tower-done), an outline from there
+   to its full height (--tower-full). The two parts of a side never share a
+   plane, so the browser has no depth tie to break. */
+.agent-floor-tower {
+  position: absolute;
+  display: block;
+  left: calc(var(--tower-x) - var(--agent-floor-tower) / 2);
+  top: calc(var(--tower-y) - var(--agent-floor-tower) / 2);
+  width: var(--agent-floor-tower);
+  height: var(--agent-floor-tower);
+  transform-style: preserve-3d;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
+  outline: none;
+  cursor: pointer;
+}
+.agent-floor-tower:is(:hover, :focus-visible, [data-focus="on"]) { transform: translateZ(8px); }
+.agent-floor-tower-top {
+  inset: 0;
+  transform: translateZ(var(--tower-done));
+  background: color-mix(in oklab, var(--tower-color) 45%, var(--card));
+}
+/* The floors that are built: a line every 8px up the two sides that face the viewer. */
+.agent-floor-tower-front {
+  left: 0;
+  top: 100%;
+  width: 100%;
+  height: var(--tower-done);
+  transform-origin: top;
+  transform: rotateX(90deg);
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 7px, color-mix(in oklab, var(--card) 35%, transparent) 7px 8px),
+    color-mix(in oklab, var(--tower-color) 70%, var(--card));
+}
+.agent-floor-tower-left {
+  right: 100%;
+  top: 0;
+  width: var(--tower-done);
+  height: 100%;
+  transform-origin: right;
+  transform: rotateY(90deg);
+  background:
+    repeating-linear-gradient(to left, transparent 0 7px, color-mix(in oklab, var(--card) 35%, transparent) 7px 8px),
+    color-mix(in oklab, var(--tower-color) 90%, var(--card));
+}
+/* What is left to do: the same two sides and the roof, from the solid part up, as an outline. */
+:is(.agent-floor-tower-rest-front, .agent-floor-tower-rest-left, .agent-floor-tower-cap) {
+  background: color-mix(in oklab, var(--tower-color) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tower-color) 55%, transparent);
+}
+.agent-floor-tower-rest-front {
+  left: 0;
+  top: calc(100% + var(--tower-done));
+  width: 100%;
+  height: calc(var(--tower-full) - var(--tower-done));
+  transform-origin: 50% calc(-1 * var(--tower-done));
+  transform: rotateX(90deg);
+}
+.agent-floor-tower-rest-left {
+  right: calc(100% + var(--tower-done));
+  top: 0;
+  width: calc(var(--tower-full) - var(--tower-done));
+  height: 100%;
+  transform-origin: calc(100% + var(--tower-done)) 50%;
+  transform: rotateY(90deg);
+}
+.agent-floor-tower-cap { inset: 0; transform: translateZ(var(--tower-full)); }
+.agent-floor-tower:focus-visible :is(.agent-floor-tower-cap, .agent-floor-tower-top:last-child) { box-shadow: inset 0 0 0 2px var(--ring); }
+/* A project an agent works on now: its roof pulses like a running agent's pad. */
+.agent-floor-tower[data-live="true"] :is(.agent-floor-tower-cap, .agent-floor-tower-top:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px var(--tower-color);
+  animation: agent-floor-pulse 1.6s var(--motion-ease-standard) infinite alternate;
+}
+/* The line from a running agent to its project, on the floor: a steady trace
+   and marks that run along it toward the tower. */
+.agent-floor-conduits { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.agent-floor-conduits path { fill: none; stroke: var(--conduit-color); stroke-linecap: round; stroke-linejoin: round; }
+.agent-floor-conduits g { transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
+.agent-floor-conduit-glow { stroke-width: 9; opacity: 0.18; }
+.agent-floor-conduit-line { stroke-width: 2.5; opacity: 0.7; }
+.agent-floor-conduit-flow { stroke-width: 4.5; stroke-dasharray: 1 15; animation: agent-floor-flow 0.9s linear infinite; }
+.agent-floor-conduits g[data-focus="on"] .agent-floor-conduit-glow { opacity: 0.32; }
+.agent-floor-conduits g[data-focus="on"] .agent-floor-conduit-line { opacity: 1; }
+.agent-floor-conduits g[data-focus="off"] { opacity: 0.25; }
+@keyframes agent-floor-flow {
+  to { stroke-dashoffset: -16; }
+}
+/* A project's name and the share of it that is done, beside its tower. Flat
+   over the scene, like the agents' names. */
+.agent-floor-chip {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1);
+  max-width: calc(var(--spacing) * 36);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--chip-color) 55%, var(--border));
+  padding-right: calc(var(--spacing) * 1.5);
+  color: var(--foreground);
+  font-size: var(--text-nano);
+  font-weight: var(--font-weight-medium);
+  line-height: calc(var(--spacing) * 4);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+}
+.agent-floor-chip[data-anchor="above"] { translate: -50% -100%; }
+.agent-floor-chip[data-anchor="left"] { translate: -100% -50%; }
+.agent-floor-chip[data-anchor="right"] { translate: 0 -50%; }
+.agent-floor-chip[data-focus="on"] { box-shadow: inset 0 0 0 1px var(--chip-color), 0 0 0 2px color-mix(in oklab, var(--chip-color) 35%, transparent); }
+/* While a tower shows its team, everyone and everything else steps back. Only
+   leaves fade: opacity on a pad or a tower itself would flatten its sides. */
+.agent-floor-chip[data-focus="off"],
+.agent-floor-tower[data-focus="off"] .agent-floor-face,
+.agent-floor-pad[data-dim="true"] :is(.agent-floor-face, .agent-floor-figure) { opacity: 0.3; }
+:is(.agent-floor-pad, .agent-floor-tower) :is(.agent-floor-face, .agent-floor-figure) { transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
 @media (prefers-reduced-motion: reduce) {
-  .agent-floor-pad { transition: none; }
+  :is(.agent-floor-pad, .agent-floor-tower) { transition: none; }
   .agent-floor-pad[data-state="running"] .agent-floor-top::after { animation: none; }
+  .agent-floor-tower[data-live="true"] :is(.agent-floor-tower-cap, .agent-floor-tower-top:last-child)::after { animation: none; }
+  .agent-floor-conduit-flow { animation: none; }
   .agent-floor-handoff { display: none; }
 }

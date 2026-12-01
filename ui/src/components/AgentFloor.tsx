@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Agent, CharacterState } from "@paperclipai/shared";
+import type { Agent, CharacterState, Issue, Project } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -8,24 +8,33 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { issuesApi } from "../api/issues";
 import type { LiveRunForIssue } from "../api/heartbeats";
 import {
+  AGENT_FLOOR_MAX_TOWERS,
   AGENT_FLOOR_STATES,
   agentFloorChanges,
+  agentFloorConduit,
   agentFloorPose,
+  agentFloorProjectTeams,
+  agentFloorTowerCentre,
   layoutAgentFloor,
+  layoutAgentFloorTowers,
   projectAgentFloorPoint,
   type AgentFloorPad,
   type AgentFloorRun,
   type AgentFloorState,
+  type AgentFloorTower,
 } from "../lib/agent-floor";
+import { rankActiveProjects, type ActiveProjectRow } from "../lib/dashboard-active-projects";
 import { queryKeys } from "../lib/queryKeys";
 import { agentStatusVar } from "../lib/status-colors";
-import { agentUrl, formatCents } from "../lib/utils";
+import { agentUrl, formatCents, projectUrl } from "../lib/utils";
 import { AgentRunCard } from "./ActiveAgentsPanel";
+import { describeProjectWork } from "./ActiveProjectsPanel";
 import { AgentAvatar } from "./AgentAvatar";
+import { ProjectTile } from "./ProjectTile";
 import { useLiveRunTranscripts } from "./transcript/useLiveRunTranscripts";
 
 // Scene geometry, in CSS pixels at full size. The floor is tilted and turned
-// 45°, so the scene is (width + depth) / √2 wide on screen.
+// 45°, so its plane is (width + depth) / √2 wide on screen.
 const PITCH = 88;
 const PAD = 64;
 const TILT_DEGREES = 58;
@@ -35,6 +44,22 @@ const AVATAR = 48;
 const TILT = (TILT_DEGREES * Math.PI) / 180;
 // The character stands a little toward the viewer from the pad's centre (see .agent-floor-figure).
 const FIGURE_ANCHOR = 0.42;
+// The projects stand in a lane behind the agents, along the two back edges.
+const LANE = 64;
+const TOWER = 40;
+const MIN_TOWER = 44;
+const MAX_TOWER = 120;
+/** A tower never looks empty: a project with nothing done still has a base. */
+const MIN_TOWER_DONE = 3;
+/** Half a tower's top as seen on screen: a diamond this far across and this far up and down. */
+const TOWER_HALF_WIDTH = TOWER / Math.SQRT2;
+const TOWER_HALF_HEIGHT = TOWER_HALF_WIDTH * Math.cos(TILT);
+// A chip names a project beside its tower (see .agent-floor-chip).
+const CHIP_HEIGHT = 16;
+const CHIP_GAP = 4;
+const CHIP_MAX_WIDTH = 144;
+/** How far apart the lines to different towers lie where they share a stretch. */
+const CONDUIT_GAP = 4;
 
 function padRise(pad: AgentFloorPad): number {
   return Math.round(MIN_RISE + pad.rise * (MAX_RISE - MIN_RISE));
@@ -49,13 +74,23 @@ const stateLabel: Record<AgentFloorState, string> = { running: "Running", error:
 
 type FloorRun = AgentFloorRun | LiveRunForIssue;
 const isLiveRun = (run: FloorRun | undefined): run is LiveRunForIssue => !!run && typeof run.id === "string" && "agentName" in run;
+type FloorIssue = Pick<Issue, "id" | "projectId" | "status" | "updatedAt" | "assigneeAgentId">;
+type FloorTower = AgentFloorTower<ActiveProjectRow>;
+/** A task on its way: to the agent that takes it over, or to its project when the run that worked on it ends. */
+type FloorToken = { key: string; fromAgentId: string; toAgentId?: string; toProjectId?: string };
 
-function padLabel(pad: AgentFloorPad, issueTitle: string | undefined): string {
+const projectColor = (project: Pick<Project, "color">) => project.color ?? "var(--muted-foreground)";
+
+function padLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: Project | undefined): string {
   const parts = [`${pad.agent.name}: ${stateLabel[pad.state].toLowerCase()}`];
   if (pad.state === "running" && issueTitle) parts.push(`working on ${issueTitle}`);
+  if (pad.state === "running" && project) parts.push(`project ${project.name}`);
   parts.push(`${formatCents(pad.agent.spentMonthlyCents ?? 0)} spent this month`);
   return parts.join(", ");
 }
+
+/** "2 agents": the count with its noun. */
+const agentCount = (count: number) => `${count} agent${count === 1 ? "" : "s"}`;
 
 /** The live transcript of one run, in the card the dashboard already uses for runs. */
 function AgentFloorPeek({ companyId, run, onClose }: { companyId: string; run: LiveRunForIssue; onClose: () => void }) {
@@ -84,12 +119,28 @@ function AgentFloorPeek({ companyId, run, onClose }: { companyId: string; run: L
   );
 }
 
-function FloorPad({ pad, pose, issueTitle, onPeek }: {
+/** The handlers that tell the floor a pad or tower has the pointer or the keyboard. */
+function attention(onAttention: ((on: boolean) => void) | undefined) {
+  if (!onAttention) return {};
+  return {
+    onMouseEnter: () => onAttention(true),
+    onMouseLeave: () => onAttention(false),
+    onFocus: () => onAttention(true),
+    onBlur: () => onAttention(false),
+  };
+}
+
+function FloorPad({ pad, pose, issueTitle, project, dim, onPeek, onAttention }: {
   pad: AgentFloorPad;
   pose: CharacterState;
   issueTitle: string | undefined;
+  /** The project of the task the agent is running. */
+  project?: Project;
+  /** Stepped back while the floor shows another project's team. */
+  dim?: boolean;
   /** Opens the agent's live transcript; absent when it has no run to show. */
   onPeek?: () => void;
+  onAttention?: (on: boolean) => void;
 }) {
   const { agent, state } = pad;
   const style = {
@@ -98,6 +149,14 @@ function FloorPad({ pad, pose, issueTitle, onPeek }: {
     "--pad-rise": `${padRise(pad)}px`,
     "--pad-color": `var(${agentStatusVar[state]})`,
   } as CSSProperties;
+  const shared = {
+    className: "agent-floor-pad",
+    "data-state": state,
+    "data-pose": pose,
+    "data-dim": dim ? "true" : undefined,
+    style,
+    ...attention(onAttention),
+  };
   const faces = (
     <>
       <span className="agent-floor-face agent-floor-left" />
@@ -112,11 +171,11 @@ function FloorPad({ pad, pose, issueTitle, onPeek }: {
     <Tooltip>
       <TooltipTrigger asChild>
         {onPeek ? (
-          <button type="button" className="agent-floor-pad" data-state={state} data-pose={pose} style={style} aria-label={`${padLabel(pad, issueTitle)}. Show the live transcript`} onClick={onPeek}>
+          <button type="button" {...shared} aria-label={`${padLabel(pad, issueTitle, project)}. Show the live transcript`} onClick={onPeek}>
             {faces}
           </button>
         ) : (
-          <Link to={agentUrl(agent)} className="agent-floor-pad" data-state={state} data-pose={pose} style={style} aria-label={padLabel(pad, issueTitle)}>
+          <Link to={agentUrl(agent)} {...shared} aria-label={padLabel(pad, issueTitle, project)}>
             {faces}
           </Link>
         )}
@@ -130,6 +189,12 @@ function FloorPad({ pad, pose, issueTitle, onPeek }: {
             {stateLabel[state]}
             {state === "running" && issueTitle ? <span className="max-w-56 truncate opacity-70">· {issueTitle}</span> : null}
           </div>
+          {state === "running" && project ? (
+            <div className="flex items-center gap-1.5">
+              <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: projectColor(project) }} />
+              <span className="max-w-56 truncate">{project.name}</span>
+            </div>
+          ) : null}
           <div>
             <span className="font-semibold tabular-nums">{formatCents(agent.spentMonthlyCents ?? 0)}</span>
             <span className="opacity-70"> spent this month</span>
@@ -141,25 +206,115 @@ function FloorPad({ pad, pose, issueTitle, onPeek }: {
 }
 
 /**
+ * A project in progress as a tower: as tall as the project is large, solid up
+ * to the share of its tasks that are done and an outline above. It leads to
+ * the project.
+ */
+function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltipOffset, onAttention }: {
+  tower: FloorTower;
+  /** Where it stands on the floor plane, and its heights, in pixels. */
+  centre: { x: number; y: number };
+  full: number;
+  done: number;
+  /** The agents running its tasks or holding an open one. */
+  teamSize: number;
+  /** "on" while the floor shows this project, "off" while it shows another. */
+  focus: "on" | "off" | undefined;
+  /** From the tower's foot, where the tooltip is anchored, to its top on screen. */
+  tooltipOffset: number;
+  onAttention: (on: boolean) => void;
+}) {
+  const { row } = tower;
+  const { project } = row;
+  const work = describeProjectWork(row);
+  const live = row.liveCount > 0 ? `${agentCount(row.liveCount)} working on it now` : null;
+  const style = {
+    "--tower-x": `${centre.x}px`,
+    "--tower-y": `${centre.y}px`,
+    "--tower-full": `${full}px`,
+    "--tower-done": `${done}px`,
+    "--tower-color": projectColor(project),
+  } as CSSProperties;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Link
+          to={projectUrl(project)}
+          className="agent-floor-tower"
+          data-live={row.liveCount > 0 ? "true" : undefined}
+          data-focus={focus}
+          style={style}
+          aria-label={[`${project.name}: ${work}`, live].filter(Boolean).join(", ")}
+          {...attention(onAttention)}
+        >
+          <span className="agent-floor-face agent-floor-tower-left" />
+          <span className="agent-floor-face agent-floor-tower-front" />
+          <span className="agent-floor-face agent-floor-tower-top" />
+          {done < full ? (
+            <>
+              <span className="agent-floor-face agent-floor-tower-rest-left" />
+              <span className="agent-floor-face agent-floor-tower-rest-front" />
+              <span className="agent-floor-face agent-floor-tower-cap" />
+            </>
+          ) : null}
+        </Link>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={tooltipOffset}>
+        <div className="space-y-0.5 text-left">
+          <div className="font-semibold">{project.name}</div>
+          <div className="opacity-70">{work}</div>
+          <div>{[live, teamSize > 0 ? `${agentCount(teamSize)} on open tasks` : null].filter(Boolean).join(" · ") || "No agent on it now"}</div>
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
  * The agents as an isometric floor: one pad each, running agents at the front.
  * Colour is the agent's state, the character's pose says what it is doing, and
- * pad height is the month's spend. A task that passes from one agent to
- * another travels between their pads, and a running agent opens its live
- * transcript. Built from CSS 3D transforms on plain elements, so every pad
- * stays a control the keyboard can reach.
+ * pad height is the month's spend. Behind the agents stand the projects in
+ * progress, one tower each, and a lit line runs from every running agent to
+ * the project it works on. A task that passes from one agent to another
+ * travels between their pads, a finished run sends its task to the project's
+ * tower, and a running agent opens its live transcript. Built from CSS 3D
+ * transforms on plain elements, so every pad and tower stays a control the
+ * keyboard can reach.
  */
-export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
+export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects, issues }: {
   agents: readonly Agent[] | undefined;
   liveRuns: readonly FloorRun[] | undefined;
   issueTitles: ReadonlyMap<string, string>;
   /** With a company, a running agent opens its live transcript instead of its page. */
   companyId?: string | null;
+  /** With the projects and the tasks, the floor shows which project each agent works on. */
+  projects?: readonly Project[];
+  issues?: readonly FloorIssue[];
 }) {
   const layout = useMemo(() => layoutAgentFloor(agents ?? [], liveRuns ?? []), [agents, liveRuns]);
+  const projectByIssue = useMemo(() => {
+    const byId = new Map((projects ?? []).map((project) => [project.id, project]));
+    const byIssue = new Map<string, Project>();
+    for (const issue of issues ?? []) {
+      const project = issue.projectId ? byId.get(issue.projectId) : undefined;
+      if (project) byIssue.set(issue.id, project);
+    }
+    return byIssue;
+  }, [projects, issues]);
+  const teams = useMemo(() => agentFloorProjectTeams(issues ?? [], liveRuns ?? []), [issues, liveRuns]);
+  const towers = useMemo<FloorTower[]>(() => {
+    if (!projects || !issues) return [];
+    const liveIssueIds = new Set((liveRuns ?? []).flatMap((run) => (run.issueId ? [run.issueId] : [])));
+    return layoutAgentFloorTowers(rankActiveProjects(projects, issues, liveIssueIds, AGENT_FLOOR_MAX_TOWERS), layout.cols, layout.rows);
+  }, [projects, issues, liveRuns, layout.cols, layout.rows]);
   const [justFinished, setJustFinished] = useState<ReadonlySet<string>>(() => new Set());
-  const [handoffs, setHandoffs] = useState<{ key: string; fromAgentId: string; toAgentId: string }[]>([]);
+  const [tokens, setTokens] = useState<FloorToken[]>([]);
   const [peekRunId, setPeekRunId] = useState<string | null>(null);
+  // The project the pointer or the keyboard is on: a tower shows its whole team, a pad only its own line.
+  const [focus, setFocus] = useState<{ projectId: string; team: boolean } | null>(null);
   const previousRuns = useRef<readonly FloorRun[] | null>(null);
+  const projectByIssueRef = useRef(projectByIssue);
+  projectByIssueRef.current = projectByIssue;
   const timers = useRef(new Set<number>());
   useEffect(() => () => { for (const timer of timers.current) window.clearTimeout(timer); }, []);
   useEffect(() => {
@@ -178,12 +333,19 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
       later(() => setJustFinished((current) => new Set([...current].filter((id) => !changes.finishedAgentIds.includes(id)))), FINISHED_POSE_MS);
     }
     const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (changes.handoffs.length && !still) {
-      const stamp = Date.now();
-      const started = changes.handoffs.map((handoff) => ({ ...handoff, key: `${handoff.issueId}:${stamp}` }));
-      setHandoffs((current) => [...current, ...started]);
-      later(() => setHandoffs((current) => current.filter((handoff) => !started.some((entry) => entry.key === handoff.key))), HANDOFF_MS);
-    }
+    if (still) return;
+    // A run that ended with no other agent on its task sends the task to its project.
+    const delivered = changes.finishedAgentIds.flatMap((agentId) => {
+      const issueId = previous.find((run) => run.agentId === agentId && run.issueId)?.issueId;
+      const project = issueId ? projectByIssueRef.current.get(issueId) : undefined;
+      if (!issueId || !project || liveRuns.some((run) => run.issueId === issueId)) return [];
+      return [{ issueId, fromAgentId: agentId, toProjectId: project.id }];
+    });
+    const stamp = Date.now();
+    const started: FloorToken[] = [...changes.handoffs, ...delivered].map((token) => ({ ...token, key: `${token.issueId}:${token.fromAgentId}:${stamp}` }));
+    if (!started.length) return;
+    setTokens((current) => [...current, ...started]);
+    later(() => setTokens((current) => current.filter((token) => !started.some((entry) => entry.key === token.key))), HANDOFF_MS);
   }, [liveRuns]);
   const peekRun = peekRunId ? liveRuns?.find((run) => run.id === peekRunId) : undefined;
   const frameRef = useRef<HTMLDivElement>(null);
@@ -199,29 +361,57 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
 
   if (layout.pads.length === 0) return null;
 
-  const width = layout.cols * PITCH;
-  const depth = layout.rows * PITCH;
-  const sceneWidth = (width + depth) / Math.SQRT2;
-  const planeHeight = sceneWidth * Math.cos(TILT);
-  // Room above the back corner for the tallest pad there, its character and a name label.
-  // The centre of the back pad already sits below that corner by half a cell's screen depth.
-  const headroom = MAX_RISE * Math.sin(TILT) + AVATAR + 24 - (PITCH / Math.SQRT2) * Math.cos(TILT);
+  const lane = towers.length ? LANE : 0;
+  const plane = { pitch: PITCH, lane, cols: layout.cols, rows: layout.rows };
+  const width = layout.cols * PITCH + lane;
+  const depth = layout.rows * PITCH + lane;
+  const planeWidth = (width + depth) / Math.SQRT2;
+  const planeHeight = planeWidth * Math.cos(TILT);
+  /** A point of the floor on screen, from the centre of the plane. */
+  const fromCentre = (x: number, y: number, z: number) => projectAgentFloorPoint(x - width / 2, y - depth / 2, z, TILT_DEGREES);
+  const builtTowers = towers.map((tower) => {
+    const centre = agentFloorTowerCentre(plane, tower.slot);
+    const full = Math.round(MIN_TOWER + tower.size * (MAX_TOWER - MIN_TOWER));
+    const done = Math.max(MIN_TOWER_DONE, Math.round(full * tower.doneShare));
+    return { tower, centre, full, done, top: fromCentre(centre.x, centre.y, full) };
+  });
+  // A chip beside a tower on a back edge reaches outward from it: the scene is wide enough for the outermost.
+  const chipReach = Math.max(0, ...builtTowers
+    .filter((built) => built.tower.slot.side !== "corner")
+    .map((built) => Math.abs(built.top.x) + TOWER_HALF_WIDTH + CHIP_GAP + CHIP_MAX_WIDTH));
+  const sceneWidth = Math.max(planeWidth, 2 * chipReach);
+  // Room above the back corner for the tallest thing that can stand there with what is written over it:
+  // a pad with its character and name, or the tallest tower with its chip. Each already sits below
+  // that corner by the screen depth from the corner to its centre.
+  const headroom = Math.max(
+    MAX_RISE * Math.sin(TILT) + AVATAR + 24 - (PITCH / Math.SQRT2) * Math.cos(TILT),
+    lane ? MAX_TOWER * Math.sin(TILT) + TOWER_HALF_HEIGHT + 2 * CHIP_GAP + CHIP_HEIGHT - (LANE / Math.SQRT2) * Math.cos(TILT) : 0,
+  );
   const sceneHeight = planeHeight + headroom + 8;
   const scale = frameWidth ? Math.min(1, frameWidth / sceneWidth) : 1;
   const counts = AGENT_FLOOR_STATES
     .map((state) => ({ state, count: layout.pads.filter((pad) => pad.state === state).length }))
     .filter((entry) => entry.count > 0);
-  /** Where a pad's character stands on screen, in scene pixels: flat overlays are placed from it. */
+  /** A point of the floor in scene pixels: flat overlays are placed from it. */
+  const onScene = (point: { x: number; y: number }) => ({ left: sceneWidth / 2 + point.x, top: headroom + planeHeight / 2 + point.y });
+  /** Where a pad's character stands on screen. */
   const figurePoint = (pad: AgentFloorPad) => {
     const offset = (PITCH - PAD) / 2;
-    const point = projectAgentFloorPoint(
-      pad.col * PITCH + offset + PAD * FIGURE_ANCHOR - width / 2,
-      pad.row * PITCH + offset + PAD * (1 - FIGURE_ANCHOR) - depth / 2,
+    return onScene(fromCentre(
+      pad.col * PITCH + offset + PAD * FIGURE_ANCHOR,
+      lane + pad.row * PITCH + offset + PAD * (1 - FIGURE_ANCHOR),
       padRise(pad),
-      TILT_DEGREES,
-    );
-    return { left: sceneWidth / 2 + point.x, top: headroom + planeHeight / 2 + point.y };
+    ));
   };
+  const projectOf = (pad: AgentFloorPad) => (pad.state === "running" && pad.liveIssueId ? projectByIssue.get(pad.liveIssueId) : undefined);
+  const focusOf = (projectId: string) => (focus ? (focus.projectId === projectId ? "on" : "off") : undefined);
+  const conduits = layout.pads.flatMap((pad) => {
+    const project = projectOf(pad);
+    const index = project ? builtTowers.findIndex((built) => built.tower.row.project.id === project.id) : -1;
+    if (!project || index < 0) return [];
+    const points = agentFloorConduit(plane, pad, builtTowers[index]!.tower.slot, (index - (builtTowers.length - 1) / 2) * CONDUIT_GAP);
+    return [{ key: pad.agent.id, project, path: points.map((point, at) => `${at ? "L" : "M"}${point.x} ${point.y}`).join(" ") }];
+  });
 
   return (
     <div className="min-w-0">
@@ -243,6 +433,8 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
               style={{
                 "--agent-floor-pitch": `${PITCH}px`,
                 "--agent-floor-pad": `${PAD}px`,
+                "--agent-floor-lane": `${lane}px`,
+                "--agent-floor-tower": `${TOWER}px`,
                 "--agent-floor-tilt": `${TILT_DEGREES}deg`,
                 width,
                 height: depth,
@@ -250,34 +442,96 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
                 top: headroom + (planeHeight - depth) / 2,
               } as CSSProperties}
             >
-              {layout.pads.map((pad) => (
-                <FloorPad
-                  key={pad.agent.id}
-                  pad={pad}
-                  pose={agentFloorPose(pad, justFinished.has(pad.agent.id))}
-                  issueTitle={pad.liveIssueId ? issueTitles.get(pad.liveIssueId) : undefined}
-                  onPeek={companyId && pad.liveRunId && isLiveRun(liveRuns?.find((run) => run.id === pad.liveRunId))
-                    ? () => setPeekRunId(pad.liveRunId)
-                    : undefined}
-                />
-              ))}
+              {/* The lines from the running agents to their projects, drawn on the floor itself. */}
+              {conduits.length ? (
+                <svg className="agent-floor-conduits" width={width} height={depth} viewBox={`0 0 ${width} ${depth}`} aria-hidden="true">
+                  {conduits.map((conduit) => (
+                    <g key={conduit.key} data-focus={focusOf(conduit.project.id)} style={{ "--conduit-color": projectColor(conduit.project) } as CSSProperties}>
+                      <path className="agent-floor-conduit-glow" d={conduit.path} />
+                      <path className="agent-floor-conduit-line" d={conduit.path} />
+                      <path className="agent-floor-conduit-flow" d={conduit.path} />
+                    </g>
+                  ))}
+                </svg>
+              ) : null}
+              {builtTowers.map(({ tower, centre, full, done }) => {
+                const projectId = tower.row.project.id;
+                return (
+                  <FloorProjectTower
+                    key={projectId}
+                    tower={tower}
+                    centre={centre}
+                    full={full}
+                    done={done}
+                    teamSize={teams.get(projectId)?.size ?? 0}
+                    focus={focusOf(projectId)}
+                    tooltipOffset={6 + full * Math.sin(TILT) * scale}
+                    onAttention={(on) => setFocus(on ? { projectId, team: true } : null)}
+                  />
+                );
+              })}
+              {layout.pads.map((pad) => {
+                const project = projectOf(pad);
+                return (
+                  <FloorPad
+                    key={pad.agent.id}
+                    pad={pad}
+                    pose={agentFloorPose(pad, justFinished.has(pad.agent.id))}
+                    issueTitle={pad.liveIssueId ? issueTitles.get(pad.liveIssueId) : undefined}
+                    project={project}
+                    dim={!!focus?.team && !teams.get(focus.projectId)?.has(pad.agent.id)}
+                    onPeek={companyId && pad.liveRunId && isLiveRun(liveRuns?.find((run) => run.id === pad.liveRunId))
+                      ? () => setPeekRunId(pad.liveRunId)
+                      : undefined}
+                    onAttention={project ? (on) => setFocus(on ? { projectId: project.id, team: false } : null) : undefined}
+                  />
+                );
+              })}
             </div>
-            {/* A task changing hands, flat over the scene like the labels. */}
-            {handoffs.map((handoff) => {
-              const from = layout.pads.find((pad) => pad.agent.id === handoff.fromAgentId);
-              const to = layout.pads.find((pad) => pad.agent.id === handoff.toAgentId);
-              if (!from || !to) return null;
-              const start = figurePoint(from), end = figurePoint(to);
+            {/* Each project named beside its tower, flat over the scene like the agents' names. */}
+            {builtTowers.map(({ tower, top }) => {
+              const { project } = tower.row;
+              const { side } = tower.slot;
+              const point = onScene(top);
+              const reach = TOWER_HALF_WIDTH + CHIP_GAP;
               return (
                 <span
-                  key={handoff.key}
+                  key={project.id}
+                  className="agent-floor-chip"
+                  data-anchor={side === "corner" ? "above" : side}
+                  data-focus={focusOf(project.id)}
+                  style={{
+                    "--chip-color": projectColor(project),
+                    left: point.left + (side === "left" ? -reach : side === "right" ? reach : 0),
+                    top: point.top - (side === "corner" ? TOWER_HALF_HEIGHT + CHIP_GAP : 0),
+                  } as CSSProperties}
+                  aria-hidden="true"
+                >
+                  <ProjectTile color={project.color ?? null} icon={project.icon ?? null} size="xs" className="rounded-none" />
+                  <span className="min-w-0 truncate">{project.name}</span>
+                  <span className="tabular-nums text-muted-foreground">{Math.round(tower.doneShare * 100)}%</span>
+                </span>
+              );
+            })}
+            {/* A task on its way, flat over the scene like the labels. */}
+            {tokens.map((token) => {
+              const from = layout.pads.find((pad) => pad.agent.id === token.fromAgentId);
+              const to = layout.pads.find((pad) => pad.agent.id === token.toAgentId);
+              const built = builtTowers.find((entry) => entry.tower.row.project.id === token.toProjectId);
+              if (!from || (!to && !built)) return null;
+              const start = figurePoint(from);
+              const end = to ? figurePoint(to) : onScene(built!.top);
+              return (
+                <span
+                  key={token.key}
                   className="agent-floor-handoff"
                   aria-hidden="true"
                   style={{
                     "--handoff-from-x": `${start.left}px`,
                     "--handoff-from-y": `${start.top - AVATAR / 2}px`,
                     "--handoff-to-x": `${end.left}px`,
-                    "--handoff-to-y": `${end.top - AVATAR / 2}px`,
+                    "--handoff-to-y": `${end.top - (to ? AVATAR / 2 : 0)}px`,
+                    ...(built ? { "--handoff-color": projectColor(built.tower.row.project) } : {}),
                   } as CSSProperties}
                 />
               );
@@ -285,6 +539,7 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
             {/* Names of the running agents, flat over the scene: text inside the 3D context renders unreliably. */}
             {layout.pads.filter((pad) => pad.state === "running").map((pad) => {
               const point = figurePoint(pad);
+              const project = projectOf(pad);
               return (
                 <span
                   key={pad.agent.id}
@@ -292,7 +547,9 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
                   style={{ left: point.left, top: point.top - AVATAR - 4 }}
                   aria-hidden="true"
                 >
-                  {pad.agent.name}
+                  {/* The project it works on, as the tile its tower's name carries. */}
+                  {project ? <ProjectTile color={project.color ?? null} icon={project.icon ?? null} size="xs" className="-ml-1.5 rounded-none" /> : null}
+                  <span className="min-w-0 truncate">{pad.agent.name}</span>
                 </span>
               );
             })}
@@ -308,6 +565,7 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId }: {
           </span>
         ))}
         <span>Pad height: spend this month (square-root scale)</span>
+        {towers.length ? <span>Towers: projects in progress, solid up to the share of tasks done</span> : null}
       </div>
       </Card>
     </div>

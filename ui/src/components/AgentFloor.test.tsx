@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Agent } from "@paperclipai/shared";
+import type { Agent, Issue, Project } from "@paperclipai/shared";
 import { AgentFloor } from "./AgentFloor";
 
 vi.mock("./ActiveAgentsPanel", () => ({
@@ -31,6 +31,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("AgentFloor", () => {
@@ -105,5 +106,82 @@ describe("AgentFloor", () => {
     expect(button.getAttribute("aria-label")).toContain("Show the live transcript");
     await act(async () => button.click());
     expect(document.body.querySelector('[data-testid="run-card"]')?.textContent).toBe("run-1:true");
+  });
+
+  describe("with the projects and the tasks", () => {
+    const project = (id: string, name: string, color: string | null) => ({ id, name, urlKey: id, color, icon: null, archivedAt: null }) as unknown as Project;
+    const task = (id: string, projectId: string, status: string, assigneeAgentId: string | null = null) =>
+      ({ id, projectId, status, assigneeAgentId, updatedAt: new Date("2026-11-30T00:00:00Z") }) as unknown as Issue;
+    const agents = [agent("busy", "Builder", "idle", 1), agent("next", "Reviewer", "idle", 1), agent("other", "Planner", "idle", 1)];
+    const projects = [project("p1", "Checkout", "teal"), project("p2", "Docs", null), project("p3", "Finished", null)];
+    const issues = [
+      task("t1", "p1", "in_progress", "busy"), task("t2", "p1", "done"), task("t3", "p1", "done"), task("t4", "p1", "todo", "next"),
+      task("t5", "p2", "todo"), task("t6", "p3", "done"),
+    ];
+    const render = (liveRuns: { agentId: string; issueId: string }[]) => act(async () => root.render(
+      <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={new Map()} projects={projects} issues={issues} />,
+    ));
+    const pad = (id: string) => container.querySelector<HTMLElement>(`a.agent-floor-pad[href="/agents/${id}"]`)!;
+    const towers = () => [...container.querySelectorAll<HTMLAnchorElement>("a.agent-floor-tower")];
+
+    it("stands the projects in progress behind the agents, as tall as they are large and solid as far as they are done", async () => {
+      await render([{ agentId: "busy", issueId: "t1" }]);
+      // The finished project has no tower.
+      expect(towers().map((tower) => [tower.getAttribute("href"), tower.getAttribute("aria-label"), tower.dataset.live])).toEqual([
+        ["/projects/p1", "Checkout: 1 in progress · 1 to do · 2 of 4 done, 1 agent working on it now", "true"],
+        ["/projects/p2", "Docs: 1 to do · 0 of 1 done", undefined],
+      ]);
+      const size = (tower: HTMLElement) => ["--tower-full", "--tower-done", "--tower-color"].map((name) => tower.style.getPropertyValue(name));
+      expect(towers().map(size)).toEqual([["120px", "60px", "teal"], ["82px", "3px", "var(--muted-foreground)"]]);
+      expect([...container.querySelectorAll(".agent-floor-chip")].map((chip) => chip.textContent)).toEqual(["Checkout50%", "Docs0%"]);
+      expect(container.textContent).toContain("Towers: projects in progress");
+    });
+
+    it("draws a line from a running agent to its project and puts the project's tile on its name", async () => {
+      await render([{ agentId: "busy", issueId: "t1" }]);
+      const lines = [...container.querySelectorAll<SVGGElement>(".agent-floor-conduits g")];
+      expect(lines).toHaveLength(1);
+      expect(lines[0]!.style.getPropertyValue("--conduit-color")).toBe("teal");
+      expect(lines[0]!.querySelector(".agent-floor-conduit-flow")?.getAttribute("d")).toMatch(/^M\d/);
+      const label = container.querySelector(".agent-floor-label")!;
+      expect(label.textContent).toBe("Builder");
+      expect(label.querySelector("svg")).not.toBeNull();
+      expect(pad("busy").getAttribute("aria-label")).toBe("Builder: running, project Checkout, $0.01 spent this month");
+      // Nobody runs: no line, and the floor keeps its towers.
+      await render([]);
+      expect(container.querySelector(".agent-floor-conduits")).toBeNull();
+      expect(towers()).toHaveLength(2);
+    });
+
+    it("shows a project's team while its tower has the keyboard or the pointer", async () => {
+      // Focus opens the tooltip, which measures itself.
+      vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+      await render([{ agentId: "busy", issueId: "t1" }]);
+      const dimmed = () => ["busy", "next", "other"].filter((id) => pad(id).dataset.dim === "true");
+      expect(dimmed()).toEqual([]);
+      // The agent running a task of the project and the one holding an open task of it stay lit.
+      await act(async () => towers()[0]!.focus());
+      expect(dimmed()).toEqual(["other"]);
+      expect(towers().map((tower) => tower.dataset.focus)).toEqual(["on", "off"]);
+      expect(container.querySelector<SVGGElement>(".agent-floor-conduits g")!.dataset.focus).toBe("on");
+      await act(async () => towers()[0]!.blur());
+      expect(dimmed()).toEqual([]);
+      // A running agent points at its project without dimming anyone.
+      await act(async () => pad("busy").focus());
+      expect(towers().map((tower) => tower.dataset.focus)).toEqual(["on", "off"]);
+      expect(dimmed()).toEqual([]);
+    });
+
+    it("sends the task of a finished run to its project, unless another agent took it over", async () => {
+      await render([{ agentId: "busy", issueId: "t1" }]);
+      await render([]);
+      const sent = [...container.querySelectorAll<HTMLElement>(".agent-floor-handoff")];
+      expect(sent.map((token) => token.style.getPropertyValue("--handoff-color"))).toEqual(["teal"]);
+      // Handed to the reviewer: one token, to the reviewer.
+      await render([{ agentId: "busy", issueId: "t4" }]);
+      await render([{ agentId: "next", issueId: "t4" }]);
+      const tokens = [...container.querySelectorAll<HTMLElement>(".agent-floor-handoff")];
+      expect(tokens.map((token) => token.style.getPropertyValue("--handoff-color"))).toEqual(["teal", ""]);
+    });
   });
 });
