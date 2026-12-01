@@ -8,7 +8,7 @@ import type { AttentionItem, DecisionHistoryItem } from "@paperclipai/shared";
 import { CoordinatorNeedsYou } from "./CoordinatorNeedsYou";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const fixture = vi.hoisted(() => ({ pending: [] as AttentionItem[], history: [] as DecisionHistoryItem[], url: "/decisions", mobile: false, partial: false, historyFail: false, feedFail: false, openPanel: vi.fn(), closePanel: vi.fn(), setPanelVisible: vi.fn(), navigate: vi.fn(), breadcrumbs: vi.fn() }));
+const fixture = vi.hoisted(() => ({ pending: [] as AttentionItem[], history: [] as DecisionHistoryItem[], url: "/decisions", mobile: false, partial: false, historyFail: false, feedFail: false, feedGate: null as Promise<void> | null, openPanel: vi.fn(), closePanel: vi.fn(), setPanelVisible: vi.fn(), navigate: vi.fn(), breadcrumbs: vi.fn() }));
 vi.mock("@/context/CompanyContext", () => ({ useCompany: () => ({ selectedCompanyId: "company" }) }));
 vi.mock("@/context/BreadcrumbContext", () => ({ useBreadcrumbs: () => ({ setBreadcrumbs: fixture.breadcrumbs }) }));
 vi.mock("@/context/PanelContext", () => ({ usePanel: () => ({ openPanel: fixture.openPanel, closePanel: fixture.closePanel, setPanelVisible: fixture.setPanelVisible }) }));
@@ -18,7 +18,7 @@ vi.mock("@/lib/router", async importOriginal => ({ ...await importOriginal<typeo
 vi.mock("@/api/agents", () => ({ agentsApi: { list: async () => [] } }));
 vi.mock("@/api/projects", () => ({ projectsApi: { list: async () => [] } }));
 vi.mock("@/api/attention", () => ({ attentionApi: {
-  list: async () => { if (fixture.feedFail) throw new Error("Feed unavailable"); return { items: [...fixture.pending] }; },
+  list: async () => { if (fixture.feedGate) await fixture.feedGate; if (fixture.feedFail) throw new Error("Feed unavailable"); return { items: [...fixture.pending] }; },
   history: async () => { if (fixture.historyFail) throw new Error("History unavailable"); return { items: [...fixture.history], nextCursor: null }; },
 } }));
 vi.mock("motion/react", () => ({
@@ -47,7 +47,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   fixture.pending = ["1", "2", "3"].map((id) => ({ id, sourceKind: "issue_thread_interaction", inlineResolvable: true, subject: { id, kind: "interaction", title: `Review ${id}`, metadata: { issueId: `task-${id}` } }, relatedIssue: { id: `task-${id}`, identifier: `PAP-${id}`, title: `Task ${id}`, href: `/PAP/issues/PAP-${id}` }, activityAt: new Date().toISOString() } as unknown as AttentionItem));
   fixture.history = []; fixture.url = "/decisions"; vi.clearAllMocks();
-  fixture.historyFail = false; fixture.feedFail = false; fixture.partial = false; fixture.mobile = false;
+  fixture.historyFail = false; fixture.feedFail = false; fixture.feedGate = null; fixture.partial = false; fixture.mobile = false;
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -58,6 +58,30 @@ async function click(text: string) {
   await act(async () => button!.click()); await flush();
 }
 describe("Coordinator Needs You", () => {
+  it("holds the cards' place while the feed loads and keeps what stands below them back until it has", async () => {
+    let release!: () => void;
+    fixture.feedGate = new Promise<void>((resolve) => { release = resolve; });
+    fixture.history = [{ id: "issue_thread_interaction:earlier", sourceKind: "issue_thread_interaction", sourceId: "earlier", issueId: "task-9", issueIdentifier: "PAP-9", issueTitle: "Earlier launch", title: "Review", label: "Approved", outcome: "accepted", resolvedAt: new Date().toISOString(), resolvedByUserId: "reviewer", resolvedByAgentId: null, agentId: null, agentName: null, projectId: null, projectName: null, href: "/PAP/issues/PAP-9#interaction-earlier", target: null }];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[fixture.url]}><CoordinatorNeedsYou /><Location /></MemoryRouter></QueryClientProvider>));
+    await flush();
+    const skeleton = container.querySelector('[role="status"][aria-label="Loading decisions"]');
+    expect(skeleton).not.toBeNull();
+    expect(skeleton!.textContent).toBe("Loading decisions…");
+    expect(skeleton!.querySelectorAll(".coordinator-decision-card")).toHaveLength(3);
+    // The recent decisions are read, but shown only once the cards above them are in place.
+    expect(container.querySelector('[aria-label="Recent Decisions"]')).toBeNull();
+    expect(container.querySelectorAll("article")).toHaveLength(0);
+    // The filters keep one width whatever their options turn out to be.
+    for (const label of ["Filter decisions by agent", "Filter decisions by project"]) {
+      expect(container.querySelector(`select[aria-label="${label}"]`)?.className).toContain("w-40");
+    }
+    await act(async () => { release(); }); await flush();
+    expect(container.querySelector('[role="status"][aria-label="Loading decisions"]')).toBeNull();
+    expect(container.querySelectorAll("article")).toHaveLength(3);
+    expect(container.querySelector('[aria-label="Recent Decisions"]')?.textContent).toContain("PAP-9");
+    client.clear();
+  });
   it("reveals and focuses a linked decision beyond the first rendering window, then consumes only its URL parameter", async () => {
     fixture.url = "/decisions?decisionId=target&q=kept";
     fixture.pending = Array.from({ length: 61 }, (_, index) => ({ ...fixture.pending[0], id: `decision-${index}`, sourceKind: "decision",

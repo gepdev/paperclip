@@ -18,6 +18,7 @@ import {
 } from "../lib/issue-thread-interactions";
 import { DecisionCardFooter } from "./DecisionCardFooter";
 import { IssueThreadInteractionCard } from "./IssueThreadInteractionCard";
+import { Skeleton } from "./ui/skeleton";
 
 interface AttentionInteractionResolverProps {
   companyId: string;
@@ -133,6 +134,23 @@ export function AttentionInteractionResolver({
     }) => issuesApi.submitInteractionVerdicts(issueId, input.interactionId, input.verdicts),
     onSuccess: invalidate,
   });
+
+  if (isLoading && presentation === "coordinator-decision") {
+    // The frame of a short decision, so the cards below barely move when it arrives.
+    return (
+      <div role="status" aria-label="Loading decision" className="space-y-4">
+        <span className="sr-only">Loading decision…</span>
+        <Skeleton aria-hidden="true" className="h-7 w-2/5" />
+        <div aria-hidden="true" className="space-y-2">
+          <Skeleton className="h-5 w-4/5" />
+          <Skeleton className="h-5 w-3/5" />
+        </div>
+        <DecisionCardFooter leading={footerSlot}>
+          <Skeleton aria-hidden="true" className="h-10 w-32" />
+        </DecisionCardFooter>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (

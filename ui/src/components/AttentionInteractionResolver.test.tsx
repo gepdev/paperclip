@@ -47,6 +47,31 @@ it("passes the canonical pending status back after a partial item review", async
   } finally { await act(async () => root.unmount()); host.remove(); client.clear(); }
 });
 
+it("stands in the frame of a decision while a coordinator card loads, and keeps the plain line elsewhere", async () => {
+  const interaction = pendingRequestConfirmationInteraction;
+  vi.mocked(issuesApi.listInteractions).mockReturnValue(new Promise(() => {}));
+  for (const presentation of ["coordinator-decision", "default"] as const) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+    try {
+      await act(async () => root.render(<QueryClientProvider client={client}><TooltipProvider><ThemeProvider>
+        <AttentionInteractionResolver presentation={presentation} footerSlot={<span data-task-link>PAP-1</span>}
+          companyId={interaction.companyId} issueId={interaction.issueId} interactionId={interaction.id} />
+      </ThemeProvider></TooltipProvider></QueryClientProvider>));
+      expect(host.textContent).toContain("Loading decision…");
+      expect(host.querySelector("[data-task-link]")).not.toBeNull();
+      const frame = host.querySelector('[role="status"][aria-label="Loading decision"]');
+      if (presentation === "coordinator-decision") {
+        expect(frame).not.toBeNull();
+        expect(frame!.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
+      } else {
+        expect(frame).toBeNull();
+        expect(host.querySelector('[data-slot="skeleton"]')).toBeNull();
+      }
+    } finally { await act(async () => root.unmount()); host.remove(); client.clear(); }
+  }
+});
+
 it("refreshes a preparing approval automatically, then stops polling without accepting it", async () => {
   vi.useFakeTimers();
   const interaction = pendingRequestConfirmationInteraction;
