@@ -1065,6 +1065,42 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
   }
 }
 
+/* Spatial transitions (lib/spatial-transition.ts). The element the person acted
+   on and the main area it leads to carry one view-transition name, one after
+   the other, so the browser grows the first into the second. The name and the
+   attributes exist only while a transition runs; reduced motion never starts one. */
+[data-spatial-source],
+html[data-spatial-to] #main-content { view-transition-name: spatial-morph; }
+html[data-spatial-transition]::view-transition { pointer-events: none; }
+html[data-spatial-transition]::view-transition-group(*),
+html[data-spatial-transition]::view-transition-old(*),
+html[data-spatial-transition]::view-transition-new(*) {
+  animation-duration: var(--motion-duration-base);
+  animation-timing-function: var(--motion-ease-standard);
+}
+/* Neither picture is stretched to the other's shape: each keeps its size and,
+   on the way to a page, the growing frame crops it. */
+html[data-spatial-to]::view-transition-group(spatial-morph) { overflow: clip; }
+html[data-spatial-transition]::view-transition-old(spatial-morph),
+html[data-spatial-transition]::view-transition-new(spatial-morph) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: top left;
+}
+/* An answered Inbox card. The rest of the page is shown as it now is, and the
+   card's last picture folds away over it, gone before the cards below arrive. */
+html[data-spatial-transition="collapse"]::view-transition-old(root) { display: none; }
+html[data-spatial-transition="collapse"]::view-transition-new(root) { animation: none; }
+html[data-spatial-transition="collapse"]::view-transition-old(spatial-morph) {
+  transform-origin: top center;
+  animation-name: spatial-collapse;
+  animation-duration: var(--motion-duration-fast);
+}
+@keyframes spatial-collapse {
+  to { opacity: 0; transform: scaleY(0.85); }
+}
+
 /* Mobile collection toolbars and square agent actions. */
 @media (width < 40rem) {
   [role="toolbar"][aria-label="Inbox controls"] [data-slot="tabs-list"][data-variant="line"] [data-slot="tabs-trigger"]::after {

@@ -1,8 +1,9 @@
 import { requiresExecutionReconciliation } from "@paperclipai/shared";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { ExternalObjectSummary, Issue, IssueRecoveryAction } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
 import { Archive, ArchiveRestore, Flag, CircleAlert } from "lucide-react";
+import { spatialLinkClick } from "../lib/spatial-transition";
 import {
   createIssueDetailPath,
   rememberIssueDetailLocationState,
@@ -265,6 +266,9 @@ export function IssueRow({
 
   if (presentation === "task") {
     const refreshed = appearance === "refreshed";
+    // The row grows into the task page; the link's own `to` and `state` are what is navigated.
+    const openWithTransition = (event: MouseEvent<HTMLAnchorElement>) =>
+      spatialLinkClick(event, "task", { within: '[data-slot="task-row"]', state: detailState });
     const statusLabel = getStatusIconLabel(issue.status, issue.externalConversationState, issue.blockerAttention, issue.displayStatus);
     const statusIcon = <StatusIcon {...taskStatusIconProps(issue)} size="md" className={selectedStatusClass} />;
     const status = statusSlot ?? (refreshed ? (
@@ -276,6 +280,7 @@ export function IssueRow({
             disableIssueQuicklook
             issuePrefetch={issue}
             onClickCapture={() => rememberIssueDetailLocationState(issuePathId, detailState)}
+            onClick={openWithTransition}
             aria-label={`Open task ${identifier} (${statusLabel})`}
             className="task-row-status-link"
             data-slot="task-row-status"
@@ -296,6 +301,7 @@ export function IssueRow({
         id={checklistRowId}
         aria-current={checklistCurrentStep ? "step" : undefined}
         onClickCapture={() => rememberIssueDetailLocationState(issuePathId, detailState)}
+        onClick={openWithTransition}
         onFocus={appearance === "refreshed" ? () => setTitleFocused(true) : undefined}
         onBlur={appearance === "refreshed" ? () => setTitleFocused(false) : undefined}
         onKeyDown={appearance === "refreshed" ? (event) => {

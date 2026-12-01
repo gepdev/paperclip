@@ -1,5 +1,5 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
-import { memo, useMemo } from "react";
+import { memo, useMemo, type MouseEvent } from "react";
 import { Link } from "@/lib/router";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { Issue } from "@paperclipai/shared";
@@ -7,6 +7,7 @@ import { heartbeatsApi, type LiveRunForIssue } from "../api/heartbeats";
 import type { TranscriptEntry } from "../adapters";
 import { issuesApi } from "../api/issues";
 import { queryKeys } from "../lib/queryKeys";
+import { spatialLinkClick } from "../lib/spatial-transition";
 import { cn, relativeTime } from "../lib/utils";
 import { Clock3 } from "lucide-react";
 import { StatusGlyph } from "./StatusGlyph";
@@ -193,6 +194,9 @@ export const AgentRunCard = memo(function AgentRunCard({
     : run.startedAt ? `Started ${relativeTime(run.startedAt)}` : `Queued ${relativeTime(run.createdAt)}`;
   const taskStatus = issue?.status === "in_review" && issue.externalConversationState === "waiting" ? "idle" : issue?.status ?? "backlog";
   const taskTitle = issue?.title ?? (issueLoadFailed ? "Task unavailable" : "Loading task…");
+  // The card grows into the run's page, where its transcript is.
+  const openRunWithTransition = (event: MouseEvent<HTMLAnchorElement>) =>
+    spatialLinkClick(event, "run", { within: ".dashboard-agent-card" });
 
   return (
     <div className={cn(
@@ -208,6 +212,7 @@ export const AgentRunCard = memo(function AgentRunCard({
           to={runUrl}
           title={`${run.agentName} — ${statusLabel} · ${timestamp}`}
           aria-label={`${run.agentName} — ${statusLabel}. View run`}
+          onClick={openRunWithTransition}
           className="flex min-w-0 items-center gap-2 rounded-md text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <AgentIdentity agent={{ id: run.agentId, name: run.agentName, appearance: run.agentAppearance }} size="sm" className="gap-2 font-medium" />
@@ -233,7 +238,7 @@ export const AgentRunCard = memo(function AgentRunCard({
             </span>
           </Link>
         ) : (
-          <Link to={runUrl} className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Link to={runUrl} onClick={openRunWithTransition} className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Clock3 className="size-4 shrink-0" aria-hidden />
             <span className="truncate">{run.invocationSource === "timer" ? "Scheduled heartbeat" : "No linked task"}</span>
           </Link>

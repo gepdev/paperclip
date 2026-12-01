@@ -11,6 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowLeft } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate, useNavigationType, useParams } from "@/lib/router";
+import { useSpatialTransitionHost } from "@/lib/spatial-transition";
 import { Sidebar } from "./Sidebar";
 import { CompanySettingsSidebar } from "./CompanySettingsSidebar";
 import { CompanySettingsNav } from "./access/CompanySettingsNav";
@@ -120,6 +121,8 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const navigationType = useNavigationType();
+  // The phone layout scrolls the document, so its main area is as tall as the page: no morph there.
+  useSpatialTransitionHost(navigate, location.key, !isMobile);
   const { enabled: classicStreamlinedUiEnabled } = useStreamlinedUiEnabled();
   const { enabled: coordinatorWorkspaceEnabled, userId: workspacePreferenceUserId } = useCoordinatorWorkspaceEnabled();
   useBrowserTimeZoneSync(selectedCompanyId, workspacePreferenceUserId);
