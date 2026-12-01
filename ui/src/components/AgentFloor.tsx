@@ -61,6 +61,26 @@ const CHIP_GAP = 4;
 const CHIP_MAX_WIDTH = 144;
 /** How far apart the lines to different towers lie where they share a stretch. */
 const CONDUIT_GAP = 4;
+// The floor is a slab that hovers over a grid (see .agent-floor-grid): how thick it is, how far
+// below it the grid lies, and how many cells the grid reaches past each edge of the floor.
+const SLAB = 8;
+const GRID_DROP = 40;
+const GRID_REACH = 6 * PITCH;
+/**
+ * The lights that run along the grid's lines, each beside one edge of the floor: "x" runs along
+ * the rows and "y" along the columns, before or after the floor on the other axis, that many
+ * lines out. One that heads "back" runs the other way. Those behind the floor stand further
+ * out: the floor hides the grid close to its two back edges.
+ */
+const GRID_TRACES = [
+  { axis: "y", side: "before", lines: 1, seconds: 8, delay: 0, back: false },
+  { axis: "x", side: "after", lines: 1, seconds: 9, delay: -5, back: true },
+  { axis: "x", side: "before", lines: 3, seconds: 10, delay: -2, back: false },
+  { axis: "y", side: "after", lines: 3, seconds: 11, delay: -7, back: true },
+] as const;
+const GRID_TRACE_LENGTH = 2 * PITCH;
+/** How far past the floor a light starts and ends its run. */
+const GRID_TRACE_LEAD = 3 * PITCH;
 
 function padRise(pad: AgentFloorPad): number {
   return Math.round(MIN_RISE + pad.rise * (MAX_RISE - MIN_RISE));
@@ -285,8 +305,10 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
  * the project it works on. A task that passes from one agent to another
  * travels between their pads, a finished run sends its task to the project's
  * tower, and a running agent opens its live transcript. An agent whose blocked
- * task was just freed looks up. Built from CSS 3D transforms on plain
- * elements, so every pad and tower stays a control the keyboard can reach.
+ * task was just freed looks up. The floor is a slab that hovers over a grid
+ * with lights running along its lines: decoration, read by nobody. Built from
+ * CSS 3D transforms on plain elements, so every pad and tower stays a control
+ * the keyboard can reach.
  */
 export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects, issues, wakingAgents }: {
   agents: readonly Agent[] | undefined;
@@ -396,8 +418,41 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
     MAX_RISE * Math.sin(TILT) + AVATAR + 24 - (PITCH / Math.SQRT2) * Math.cos(TILT),
     lane ? MAX_TOWER * Math.sin(TILT) + TOWER_HALF_HEIGHT + 2 * CHIP_GAP + CHIP_HEIGHT - (LANE / Math.SQRT2) * Math.cos(TILT) : 0,
   );
-  const sceneHeight = planeHeight + headroom + 8;
+  const sceneHeight = planeHeight + headroom + 8 + SLAB * Math.sin(TILT);
   const scale = frameWidth ? Math.min(1, frameWidth / sceneWidth) : 1;
+  const sceneStyle: CSSProperties = { width: sceneWidth, height: sceneHeight, marginLeft: -sceneWidth / 2, transform: `scale(${scale})` };
+  const stageLeft = (sceneWidth - width) / 2;
+  const stageTop = headroom + (planeHeight - depth) / 2;
+  // The grid under the floor: the floor's own plane, a whole number of cells larger on every side, so its lines continue the floor's.
+  const grid = { left: stageLeft - GRID_REACH, top: stageTop - GRID_REACH, width: width + 2 * GRID_REACH, height: depth + 2 * GRID_REACH };
+  const gridStyle = {
+    "--agent-floor-pitch": `${PITCH}px`,
+    "--agent-floor-lane": `${lane}px`,
+    "--agent-floor-tilt": `${TILT_DEGREES}deg`,
+    "--agent-floor-drop": `${GRID_DROP}px`,
+    ...grid,
+  } as CSSProperties;
+  const traces = GRID_TRACES.map((trace) => {
+    // Where its line lies across the floor's plane: the grid's lines continue the floor's, a pitch apart.
+    const line = trace.axis === "x"
+      ? (trace.side === "before" ? lane - trace.lines * PITCH : depth + trace.lines * PITCH)
+      : (trace.side === "before" ? -trace.lines * PITCH : (Math.ceil(width / PITCH) + trace.lines - 1) * PITCH);
+    const ends = [-GRID_TRACE_LEAD, (trace.axis === "x" ? width : depth) + GRID_TRACE_LEAD - GRID_TRACE_LENGTH];
+    const [from, to] = trace.back ? [ends[1]!, ends[0]!] : ends;
+    const at = (run: number) => (trace.axis === "x" ? `${GRID_REACH + run}px ${GRID_REACH + line}px` : `${GRID_REACH + line}px ${GRID_REACH + run}px`);
+    return {
+      key: `${trace.axis}-${trace.side}`,
+      axis: trace.axis,
+      back: trace.back,
+      style: {
+        "--trace-from": at(from),
+        "--trace-to": at(to),
+        "--trace-length": `${GRID_TRACE_LENGTH}px`,
+        animationDuration: `${trace.seconds}s`,
+        animationDelay: `${trace.delay}s`,
+      } as CSSProperties,
+    };
+  });
   const counts = AGENT_FLOOR_STATES
     .map((state) => ({ state, count: layout.pads.filter((pad) => pad.state === state).length }))
     .filter((entry) => entry.count > 0);
@@ -434,13 +489,23 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
           <Link to="/dashboard/live" className="underline-offset-2 hover:underline">All runs</Link>
         </div>
       </div>
-      <Card className="block p-4">
+      <Card className="relative block p-4">
+      {/* What the floor hovers over: a grid on the floor's own plane, out to the card's edges, with lights running along its lines. */}
+      <div className="agent-floor-backdrop" aria-hidden="true" style={{ "--agent-floor-frame": `${sceneHeight * scale}px` } as CSSProperties}>
+        <div className="agent-floor-scene" style={sceneStyle}>
+          <div className="agent-floor-grid" style={gridStyle} />
+          <div className="agent-floor-traces" style={gridStyle}>
+            {/* The floor's glow on the grid below it. */}
+            <span className="agent-floor-underglow" style={{ left: GRID_REACH, top: GRID_REACH, width, height: depth }} />
+            {traces.map((trace) => (
+              <span key={trace.key} className="agent-floor-trace" data-axis={trace.axis} data-back={trace.back ? "true" : undefined} style={trace.style} />
+            ))}
+          </div>
+        </div>
+      </div>
       <TooltipProvider>
         <div ref={frameRef} className="relative overflow-hidden" style={{ height: sceneHeight * scale }}>
-          <div
-            className="agent-floor-scene"
-            style={{ width: sceneWidth, height: sceneHeight, marginLeft: -sceneWidth / 2, transform: `scale(${scale})` }}
-          >
+          <div className="agent-floor-scene" style={sceneStyle}>
             <div
               className="agent-floor-stage"
               style={{
@@ -449,12 +514,16 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
                 "--agent-floor-lane": `${lane}px`,
                 "--agent-floor-tower": `${TOWER}px`,
                 "--agent-floor-tilt": `${TILT_DEGREES}deg`,
+                "--agent-floor-slab": `${SLAB}px`,
                 width,
                 height: depth,
-                left: (sceneWidth - width) / 2,
-                top: headroom + (planeHeight - depth) / 2,
+                left: stageLeft,
+                top: stageTop,
               } as CSSProperties}
             >
+              {/* The two sides of the slab that face the viewer. */}
+              <span className="agent-floor-face agent-floor-slab-left" aria-hidden="true" />
+              <span className="agent-floor-face agent-floor-slab-front" aria-hidden="true" />
               {/* The lines from the running agents to their projects, drawn on the floor itself. */}
               {conduits.length ? (
                 <svg className="agent-floor-conduits" width={width} height={depth} viewBox={`0 0 ${width} ${depth}`} aria-hidden="true">

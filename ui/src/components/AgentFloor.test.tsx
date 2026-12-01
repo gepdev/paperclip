@@ -78,6 +78,28 @@ describe("AgentFloor", () => {
     expect(images[0]!.getAttribute("src")).toContain("working");
   });
 
+  it("hovers over a grid that continues the floor's cells and is not read out", async () => {
+    await act(async () => root.render(
+      <AgentFloor agents={[agent("a", "Builder", "idle", 1), agent("b", "Reviewer", "idle", 1)]} liveRuns={[]} issueTitles={new Map()} />,
+    ));
+    const backdrop = container.querySelector<HTMLElement>(".agent-floor-backdrop")!;
+    expect(backdrop.getAttribute("aria-hidden")).toBe("true");
+    expect(backdrop.querySelector("a, button")).toBeNull();
+    const box = (element: HTMLElement) => [element.style.left, element.style.top, element.style.width, element.style.height].map(parseFloat);
+    const [left, top, width, height] = box(container.querySelector<HTMLElement>(".agent-floor-stage")!);
+    // Six cells of 88px past every edge of the floor, so the two share their centre and their lines.
+    expect(box(backdrop.querySelector<HTMLElement>(".agent-floor-grid")!)).toEqual([left! - 528, top! - 528, width! + 1056, height! + 1056]);
+    // The floor's glow lies right under it, and a light runs beside each of its four edges.
+    expect(box(backdrop.querySelector<HTMLElement>(".agent-floor-underglow")!)).toEqual([528, 528, width, height]);
+    const traces = [...backdrop.querySelectorAll<HTMLElement>(".agent-floor-trace")];
+    expect(traces.map((trace) => [trace.dataset.axis, trace.style.getPropertyValue("--trace-from"), trace.style.getPropertyValue("--trace-to")])).toEqual([
+      ["y", "440px 264px", `440px ${528 + height! + 264 - 176}px`],
+      ["x", `${528 + width! + 264 - 176}px ${528 + height! + 88}px`, `264px ${528 + height! + 88}px`],
+      ["x", "264px 264px", `${528 + width! + 264 - 176}px 264px`],
+      ["y", `${528 + Math.ceil(width! / 88) * 88 + 176}px ${528 + height! + 264 - 176}px`, `${528 + Math.ceil(width! / 88) * 88 + 176}px 264px`],
+    ]);
+  });
+
   it("shows a finished run on the character and sends a task from one pad to the next", async () => {
     const agents = [agent("a", "Builder", "idle", 1), agent("b", "Reviewer", "idle", 1)];
     const render = (liveRuns: { agentId: string; issueId: string }[]) => act(async () => root.render(

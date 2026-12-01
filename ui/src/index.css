@@ -6061,9 +6061,9 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   position: absolute;
   transform: rotateX(var(--agent-floor-tilt)) rotateZ(-45deg);
   transform-style: preserve-3d;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background-color: color-mix(in oklab, var(--muted) 50%, transparent);
+  border: 1px solid color-mix(in oklab, var(--agent-floor-grid) 55%, var(--border));
+  /* Solid: the grid below must not show through the floor. */
+  background-color: color-mix(in oklab, var(--muted) 50%, var(--card));
   /* The grid of the agents' cells, then the lane the projects stand in: a band along each back edge. */
   background-image:
     linear-gradient(to right, color-mix(in oklab, var(--border) 70%, transparent) 1px, transparent 1px),
@@ -6077,6 +6077,109 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
     var(--agent-floor-lane, 0px) calc(100% - var(--agent-floor-lane, 0px));
   background-position: 0 var(--agent-floor-lane, 0px), 0 var(--agent-floor-lane, 0px), left top, right bottom;
   background-repeat: repeat, repeat, no-repeat, no-repeat;
+}
+/* ── The grid under the agent floor ────────────────────────────────────────
+   The floor is a slab that hovers over a grid: the floor's own plane, lowered
+   by --agent-floor-drop and reaching past the floor to the card's edges, where
+   it fades out. Lights run along its lines. The backdrop is a layer of the
+   card behind the scene and repeats the scene's box, so the two planes line up;
+   nothing in it takes the pointer or is read out. */
+:root { --agent-floor-grid: oklch(0.6 0.14 240); }
+.dark { --agent-floor-grid: oklch(0.82 0.13 205); }
+.agent-floor-backdrop {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: calc(var(--agent-floor-frame) + var(--spacing) * 4);
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse 55% 65% at 50% 60%, color-mix(in oklab, var(--agent-floor-grid) 14%, transparent), transparent 75%);
+  mask-image: linear-gradient(to bottom, var(--foreground) calc(100% - var(--spacing) * 8), transparent);
+}
+/* The card's padding: the scene inside the frame starts below it. */
+.agent-floor-backdrop > .agent-floor-scene { top: calc(var(--spacing) * 4); }
+:is(.agent-floor-grid, .agent-floor-traces) {
+  position: absolute;
+  transform: rotateX(var(--agent-floor-tilt)) rotateZ(-45deg) translateZ(calc(-1 * var(--agent-floor-drop)));
+}
+.agent-floor-grid {
+  --grid-line: color-mix(in oklab, var(--agent-floor-grid) 65%, transparent);
+  --grid-halo: color-mix(in oklab, var(--agent-floor-grid) 16%, transparent);
+  --grid-fine: color-mix(in oklab, var(--agent-floor-grid) 13%, transparent);
+  /* A line every cell with a halo around it, and a fine line every half cell. */
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to right, var(--grid-halo) 5px, transparent 5px),
+    linear-gradient(to bottom, var(--grid-halo) 5px, transparent 5px),
+    linear-gradient(to right, var(--grid-fine) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-fine) 1px, transparent 1px);
+  background-size:
+    var(--agent-floor-pitch) var(--agent-floor-pitch),
+    var(--agent-floor-pitch) var(--agent-floor-pitch),
+    var(--agent-floor-pitch) var(--agent-floor-pitch),
+    var(--agent-floor-pitch) var(--agent-floor-pitch),
+    calc(var(--agent-floor-pitch) / 2) calc(var(--agent-floor-pitch) / 2),
+    calc(var(--agent-floor-pitch) / 2) calc(var(--agent-floor-pitch) / 2);
+  background-position:
+    0 var(--agent-floor-lane, 0px),
+    0 var(--agent-floor-lane, 0px),
+    -2px var(--agent-floor-lane, 0px),
+    0 calc(var(--agent-floor-lane, 0px) - 2px),
+    0 var(--agent-floor-lane, 0px),
+    0 var(--agent-floor-lane, 0px);
+  mask-image: radial-gradient(circle closest-side, var(--foreground) 40%, transparent);
+}
+.agent-floor-underglow {
+  position: absolute;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--agent-floor-grid) 22%, transparent);
+  box-shadow: 0 0 calc(var(--spacing) * 10) calc(var(--spacing) * 3) color-mix(in oklab, var(--agent-floor-grid) 30%, transparent);
+}
+/* A light on one line of the grid: it runs from --trace-from to --trace-to, bright at its head. */
+.agent-floor-trace {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--trace-length);
+  height: 3px;
+  margin: -1px 0 0;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(to right, transparent, var(--agent-floor-grid));
+  animation: agent-floor-trace linear infinite;
+}
+.agent-floor-trace[data-back="true"] { background: linear-gradient(to left, transparent, var(--agent-floor-grid)); }
+.agent-floor-trace[data-axis="y"] {
+  width: 3px;
+  height: var(--trace-length);
+  margin: 0 0 0 -1px;
+  background: linear-gradient(to bottom, transparent, var(--agent-floor-grid));
+}
+.agent-floor-trace[data-axis="y"][data-back="true"] { background: linear-gradient(to top, transparent, var(--agent-floor-grid)); }
+@keyframes agent-floor-trace {
+  from { translate: var(--trace-from); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  to { translate: var(--trace-to); opacity: 0; }
+}
+/* The slab's two sides that face the viewer, hanging from the floor's edges. */
+.agent-floor-slab-front {
+  left: 0;
+  top: 100%;
+  width: 100%;
+  height: var(--agent-floor-slab);
+  transform-origin: top;
+  transform: rotateX(-90deg);
+  background: color-mix(in oklab, var(--agent-floor-grid) 35%, var(--card));
+}
+.agent-floor-slab-left {
+  right: 100%;
+  top: 0;
+  width: var(--agent-floor-slab);
+  height: 100%;
+  transform-origin: right;
+  transform: rotateY(-90deg);
+  background: color-mix(in oklab, var(--agent-floor-grid) 55%, var(--card));
 }
 .agent-floor-pad {
   position: absolute;
@@ -6331,6 +6434,7 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   .agent-floor-tower[data-live="true"] :is(.agent-floor-tower-cap, .agent-floor-tower-top:last-child)::after { animation: none; }
   .agent-floor-conduit-flow { animation: none; }
   .agent-floor-handoff { display: none; }
+  .agent-floor-trace { display: none; }
 }
 /* ── Unblock map: the blocked tasks and what holds them up ─────────────────
    Columns from left to right: a task stands one column after its blockers.
