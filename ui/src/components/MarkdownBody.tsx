@@ -19,6 +19,7 @@ import { cn } from "../lib/utils";
 import { ANALYTICS_MASK_CLASS, ANALYTICS_WORK_CONTENT_CLASS } from "@/lib/analytics/privacy";
 import { MarkdownUrlLink } from "./MarkdownUrlLink";
 import { recognizeLinkPreview, type LinkPreviewState } from "@paperclipai/shared";
+import { MarkdownImage } from "./MarkdownRemoteImage";
 import { Link, useCaseHref } from "@/lib/router";
 import { useTheme } from "../context/ThemeContext";
 import { useOptionalCompany } from "../context/CompanyContext";
@@ -1082,13 +1083,13 @@ function MarkdownBodyImpl({
           Image: {alt || "Untitled image"}{src ? ` (${src})` : ""}
         </span>
       );
-    } else if (resolveImageSrc || onImageClick) {
+    } else {
       map.img = ({ node: _node, src, alt, ...imgProps }) => {
         const resolved = resolveImageSrc && src ? resolveImageSrc(src) : null;
         const finalSrc = resolved ?? src;
         const clickSrc = onImageClick ? safeNavigableUrl(finalSrc) : null;
         return (
-          <img
+          <MarkdownImage
             {...imgProps}
             src={finalSrc}
             alt={alt ?? ""}
@@ -1106,7 +1107,7 @@ function MarkdownBodyImpl({
               e.stopPropagation();
               onImageClick(clickSrc, e.currentTarget);
             } : undefined}
-            className={cn(imgProps.className, clickSrc && "cursor-pointer")}
+            className={cn(imgProps.className, clickSrc && "cursor-pointer") || undefined}
           />
         );
       };

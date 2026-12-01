@@ -17,29 +17,46 @@ export function DocumentMarkdownBody({ documentKey, revisionId, documentIssueId,
   locationRef.current = location;
   const containerRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLImageElement | null>(null);
-  const [items, setItems] = useState<GalleryMediaItem[]>([]);
+  // `positions[i]` is the place of `items[i]` among all images of the document.
+  const [gallery, setGallery] = useState<{ items: GalleryMediaItem[]; positions: number[] }>({ items: [], positions: [] });
   const target = parseDocumentAnnotationHash(location.hash);
   const matchesDocument = target?.documentKey === documentKey
     && target.revisionId === revisionId
     && (target.documentIssueId ?? currentIssueId) === (documentIssueId ?? currentIssueId);
   const image = matchesDocument ? target.image : undefined;
 
+  // Every image of the document in order. One on another origin that still waits for its click
+  // stands as a control, not an image: it keeps its place, so the position in a shared link
+  // stays the same, and the viewer leaves it out, so opening the viewer requests nothing.
   const readImages = useCallback(() =>
-    Array.from(containerRef.current?.querySelectorAll<HTMLImageElement>(".paperclip-markdown img[src]") ?? [])
-      .filter((element) => Boolean(element.getAttribute("src"))), []);
+    Array.from(containerRef.current?.querySelectorAll<HTMLElement>(
+      ".paperclip-markdown img[src], .paperclip-markdown [data-markdown-remote-image]",
+    ) ?? []).filter((element) => !(element instanceof HTMLImageElement) || Boolean(element.getAttribute("src"))), []);
+
+  const syncGallery = useCallback(() => {
+    const images = readImages();
+    const positions = images.flatMap((element, position) => (element instanceof HTMLImageElement ? [position] : []));
+    setGallery({
+      positions,
+      items: positions.map((position) => {
+        const element = images[position] as HTMLImageElement;
+        return {
+          id: String(position),
+          contentPath: element.getAttribute("src")!,
+          downloadPath: element.getAttribute("src")!,
+          contentType: "image/*",
+          originalFilename: element.alt || `Image ${position + 1}`,
+        };
+      }),
+    });
+    return images;
+  }, [readImages]);
 
   useEffect(() => {
     if (!image) return;
-    const images = readImages();
-    setItems(images.map((element, index) => ({
-      id: String(index),
-      contentPath: element.getAttribute("src")!,
-      downloadPath: element.getAttribute("src")!,
-      contentType: "image/*",
-      originalFilename: element.alt || `Image ${index + 1}`,
-    })));
-    if (!returnFocusRef.current?.isConnected) returnFocusRef.current = images[image - 1] ?? null;
-  }, [image, props.children, readImages]);
+    const shown = syncGallery()[image - 1];
+    if (!returnFocusRef.current?.isConnected) returnFocusRef.current = shown instanceof HTMLImageElement ? shown : null;
+  }, [image, props.children, syncGallery]);
 
   const updateImage = useCallback((index?: number) => {
     const location = locationRef.current;
@@ -57,20 +74,23 @@ export function DocumentMarkdownBody({ documentKey, revisionId, documentIssueId,
   }, [currentIssueId, documentIssueId, documentKey, navigate, revisionId]);
 
   const openImage = useCallback((_src: string, element: HTMLImageElement) => {
-    const index = readImages().indexOf(element);
+    // Read again: an image loaded by its click since the last read is part of the viewer now.
+    const index = syncGallery().indexOf(element);
     if (index < 0) return;
     returnFocusRef.current = element;
     updateImage(index);
-  }, [readImages, updateImage]);
+  }, [syncGallery, updateImage]);
+
+  const shownIndex = image ? gallery.positions.indexOf(image - 1) : -1;
 
   return (
     <div ref={containerRef}>
       <MarkdownBody replayContent="work" {...props} documentIssueId={documentIssueId} onImageClick={openImage} />
       <ImageGalleryModal
-        items={items}
-        initialIndex={(image ?? 1) - 1}
-        open={Boolean(image && image <= items.length)}
-        onIndexChange={updateImage}
+        items={gallery.items}
+        initialIndex={Math.max(shownIndex, 0)}
+        open={shownIndex >= 0}
+        onIndexChange={(index) => updateImage(gallery.positions[index])}
         onOpenChange={(open) => { if (!open) updateImage(); }}
         returnFocusRef={returnFocusRef}
       />
