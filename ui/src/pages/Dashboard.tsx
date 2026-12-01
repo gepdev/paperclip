@@ -536,7 +536,8 @@ export function Dashboard() {
             context={{ companyId: selectedCompanyId }}
             className="grid gap-4 md:grid-cols-2"
             // design-allow(card-pattern): class-string prop consumed by the plugin outlet; a component can't be passed here (C5a Run 3)
-            itemClassName="rounded-lg border bg-card p-4 shadow-sm"
+            // A widget that is alone in its row takes the whole row.
+            itemClassName="rounded-lg border bg-card p-4 shadow-sm md:last:odd:col-span-2"
           />
 
           <div className="grid md:grid-cols-2 gap-4">
