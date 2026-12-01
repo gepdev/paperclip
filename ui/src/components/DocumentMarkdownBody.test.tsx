@@ -15,7 +15,7 @@ afterEach(async () => {
   container?.remove();
 });
 
-const body = "![First](/first.png)\n\n![Second][shot]\n\n![Repeated](/first.png)\n\n[shot]: https://example.com/second.png";
+const body = "![First](/first.png)\n\n![Second][shot]\n\n![Repeated](/first.png)\n\n[shot]: /second.png";
 function LocationProbe() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -57,7 +57,7 @@ describe("document image gallery", () => {
     await key("ArrowRight");
     expect(dialog()?.textContent).toContain("1 / 3");
     await click('button[title="Next"]');
-    expect(dialog()?.querySelector("img")?.getAttribute("src")).toBe("https://example.com/second.png");
+    expect(dialog()?.querySelector("img")?.getAttribute("src")).toBe("/second.png");
     expect(container.querySelector("output")?.textContent).toContain("image=2");
     await key("ArrowLeft");
     expect(dialog()?.textContent).toContain("1 / 3");
@@ -73,7 +73,7 @@ describe("document image gallery", () => {
   it("loads a shared image URL for the exact revision and retains it on close", async () => {
     await render("#document-report&revision=old&interaction=review&documentIssue=owner&image=2", body, "old", "owner");
     expect(dialog()?.textContent).toContain("2 / 3");
-    expect(dialog()?.querySelector("a")?.getAttribute("href")).toBe("https://example.com/second.png");
+    expect(dialog()?.querySelector("a")?.getAttribute("href")).toBe("/second.png");
     await click('button[title="Close"]');
     expect(container.querySelector("output")?.textContent).toContain("#document-report&revision=old&interaction=review&documentIssue=owner");
     expect(dialog()).toBeNull();
@@ -115,6 +115,28 @@ describe("document image gallery", () => {
   it.each(["#document-other&image=1", "#document-report&image=100", "#document-report&image=0", "#document-report&revision=old&image=1"])("does not open an unavailable image target: %s", async (hash) => {
     await render(hash);
     expect(dialog()).toBeNull();
+  });
+
+  it("leaves an image that waits for its click out of the viewer and keeps the positions of the document", async () => {
+    await render("", "![First](/first.png)\n\n![Remote](https://images.example/waits.png)\n\n![Third](/third.png)");
+    await click('[aria-label="Open image: Third"]');
+    expect(dialog()?.textContent).toContain("2 / 2");
+    expect(container.querySelector("output")?.textContent).toContain("image=3");
+    await key("ArrowLeft");
+    expect(dialog()?.querySelector("img")?.getAttribute("src")).toBe("/first.png");
+    expect(container.querySelector("output")?.textContent).toContain("image=1");
+    expect(document.querySelector('img[src="https://images.example/waits.png"]')).toBeNull();
+  });
+
+  it("does not open a shared link to an image that waits for its click, and shows it once it is loaded", async () => {
+    await render("#document-report&image=2", "![First](/first.png)\n\n![Remote](https://images.example/shared.png)\n\n![Third](/third.png)");
+    expect(dialog()).toBeNull();
+    expect(document.querySelector('img[src="https://images.example/shared.png"]')).toBeNull();
+    await click("[data-markdown-remote-image]");
+    await click('[aria-label="Open image: Remote"]');
+    expect(dialog()?.textContent).toContain("2 / 3");
+    expect(dialog()?.querySelector("img")?.getAttribute("src")).toBe("https://images.example/shared.png");
+    expect(container.querySelector("output")?.textContent).toContain("image=2");
   });
 
   it("opens a single image from the keyboard without navigation controls", async () => {
