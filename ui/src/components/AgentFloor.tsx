@@ -426,9 +426,13 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
     <div className="min-w-0">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Agent floor</h3>
-        <Link to="/agents/all" className="text-xs text-muted-foreground underline-offset-2 hover:underline">
-          {counts.map((entry) => `${entry.count} ${stateLabel[entry.state].toLowerCase()}`).join(" · ")}
-        </Link>
+        <div className="flex items-baseline gap-3 text-xs text-muted-foreground">
+          <Link to="/agents/all" className="underline-offset-2 hover:underline">
+            {counts.map((entry) => `${entry.count} ${stateLabel[entry.state].toLowerCase()}`).join(" · ")}
+          </Link>
+          {/* The dashboard's own way to the runs, since it shows no run cards. */}
+          <Link to="/dashboard/live" className="underline-offset-2 hover:underline">All runs</Link>
+        </div>
       </div>
       <Card className="block p-4">
       <TooltipProvider>

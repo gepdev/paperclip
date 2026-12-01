@@ -60,6 +60,7 @@ describe("AgentFloor", () => {
     expect(pads.map((pad) => pad.style.getPropertyValue("--pad-rise"))).toEqual(["44px", "4px", "24px"]);
     expect(pads[0]!.style.getPropertyValue("--pad-color")).toBe("var(--status-agent-running)");
     expect(container.textContent).toContain("1 running · 1 error · 1 idle");
+    expect(container.querySelector('a[href="/dashboard/live"]')?.textContent).toBe("All runs");
   });
 
   it("names only the running agents over the scene and loads every character eagerly", async () => {
