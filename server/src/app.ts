@@ -187,6 +187,7 @@ import { pluginUiStaticRoutes } from "./routes/plugin-ui-static.js";
 import { readBrandedStaticIndexHtml } from "./static-index-html.js";
 import { staticUiCacheControl } from "./static-ui-cache.js";
 import { staticUiCompression } from "./middleware/static-ui-compression.js";
+import { BOARD_CSP_REPORT_ONLY_HEADER, createBoardCspResolver, securityHeaders } from "./middleware/security-headers.js";
 import { applyUiBranding } from "./ui-branding.js";
 import { logger } from "./middleware/logger.js";
 import {
@@ -483,6 +484,7 @@ export async function createApp(
   },
 ) {
   const app = express();
+  app.use(securityHeaders());
   app.use(databaseOperationMiddleware);
   app.use(idleAdmissionMiddleware);
   const staticUi = express.Router();
@@ -1093,8 +1095,10 @@ export async function createApp(
         staticUi.use("/assets", retained.serve);
       }
       // Serve root/index through the same runtime HTML transform as SPA routes.
+      const boardCsp = createBoardCspResolver();
       staticUi.get(["/", "/index.html"], (_req, res) => {
-        res.type("html").set("Cache-Control", "no-cache").send(readBrandedStaticIndexHtml(uiDist));
+        const html = readBrandedStaticIndexHtml(uiDist);
+        res.type("html").set("Cache-Control", "no-cache").set(BOARD_CSP_REPORT_ONLY_HEADER, boardCsp(html)).send(html);
       });
       // Non-hashed static files (favicon.ico, manifest, robots.txt, etc.):
       // short cache so operators who swap them out see the new version
@@ -1122,11 +1126,13 @@ export async function createApp(
           res.status(404).end();
           return;
         }
+        const html = readBrandedStaticIndexHtml(uiDist);
         res
           .status(200)
           .set("Content-Type", "text/html")
           .set("Cache-Control", "no-cache")
-          .end(readBrandedStaticIndexHtml(uiDist));
+          .set(BOARD_CSP_REPORT_ONLY_HEADER, boardCsp(html))
+          .end(html);
       });
     } else {
       console.warn("[paperclip] UI dist not found; running in API-only mode");
