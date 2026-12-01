@@ -3,7 +3,7 @@ import { InboxRunHistory } from "./InboxRunHistory";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, Bell, BellOff, ChevronDown, FileText, Image as ImageIcon, Loader2, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Bell, BellOff, ChevronDown, FileText, Image as ImageIcon, X } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { attentionCardType, type AttentionCloseMode, type AttentionItem, type AttentionPersonalView } from "@paperclipai/shared";
 import { accessApi } from "@/api/access";
@@ -39,6 +39,7 @@ import { InboxFilter } from "@/components/InboxFilter";
 import { ToolbarSearch } from "@/components/ToolbarSearch";
 import { UnblockCascadeDisclosure } from "@/components/UnblockCascadePanel";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { parseCssTimeMs } from "@/components/task-chat/motion-tokens";
@@ -52,6 +53,21 @@ import { NeedsYouAudience, NeedsYouReceiptCard, NeedsYouRequester, NeedsYouTaskL
 import { CoordinatorNeedsYouSidePanel, needsYouReviewTab, needsYouReviewTabId, needsYouTabArtifact, type NeedsYouReviewPayload } from "./CoordinatorNeedsYouSidePanel";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { cn } from "@/lib/utils";
+
+/**
+ * Stands where the cards will be while the feed loads, in their frame, so the
+ * page does not start as one line and then push what is below it.
+ */
+function CoordinatorInboxSkeleton() {
+  return <div role="status" aria-label="Loading decisions" className="coordinator-inbox-skeleton space-y-4">
+    <span className="sr-only">Loading decisions…</span>
+    {[0, 1, 2].map((card) => <div key={card} aria-hidden="true" className="coordinator-decision-card space-y-4">
+      <Skeleton className="h-7 w-2/5" />
+      <div className="space-y-2"><Skeleton className="h-5 w-4/5" /><Skeleton className="h-5 w-3/5" /></div>
+      <div className="flex items-center justify-between gap-4"><Skeleton className="h-5 w-1/3" /><Skeleton className="h-10 w-32" /></div>
+    </div>)}
+  </div>;
+}
 
 const inboxFolders = [
   { value: "needs", label: "Needs you", description: "Review open requests and decide what happens next." },
@@ -510,7 +526,7 @@ export function CoordinatorNeedsYou() {
         return <span key={section}>{index ? " · " : ""}{counts[section]} {counts[section] === 1 ? label.slice(0, -1) : label}</span>;
       })}
     </p> : null}
-    {feedWaiting ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading decisions…</p> : null}
+    {feedWaiting ? <CoordinatorInboxSkeleton /> : null}
     {feedView.kind === "error" ? <QueryErrorState error={feedView.error} onRetry={feedView.retry} /> : null}
     {!feedWaiting && feedView.kind !== "error" && currentItems.length === 0 && (
       staleItems.length || snoozedItems.length
