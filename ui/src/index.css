@@ -5809,6 +5809,39 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   from { opacity: 0.9; }
   to { opacity: 0.15; }
 }
+/* ── A working agent on the floor ──────────────────────────────────────────
+   Its pad projects it: the character is outlined in the grid's light, and
+   two rings of that light rise around it from the pad and fade at its head.
+   The rings lie in the floor's plane, centred where the character stands (see
+   .agent-floor-figure), and stay over the pad. They are the pad's own
+   pseudo-elements: they take no pointer and nothing reads them out. A queued
+   run (pose "thinking") has neither. */
+.agent-floor-pad[data-pose="working"] .agent-floor-figure img {
+  filter: drop-shadow(0 0 calc(var(--spacing) * 1) var(--agent-floor-grid));
+}
+.agent-floor-pad[data-pose="working"]:not([data-dim="true"])::before,
+.agent-floor-pad[data-pose="working"]:not([data-dim="true"])::after {
+  content: "";
+  position: absolute;
+  left: 42%;
+  top: 58%;
+  width: calc(var(--agent-floor-pad) * 0.8);
+  height: calc(var(--agent-floor-pad) * 0.8);
+  margin: calc(var(--agent-floor-pad) * -0.4) 0 0 calc(var(--agent-floor-pad) * -0.4);
+  border: 2px solid var(--agent-floor-grid);
+  border-radius: 50%;
+  box-shadow:
+    0 0 calc(var(--spacing) * 1.5) var(--agent-floor-grid),
+    inset 0 0 calc(var(--spacing) * 1.5) color-mix(in oklab, var(--agent-floor-grid) 60%, transparent);
+  pointer-events: none;
+  animation: agent-floor-ring 2.4s linear infinite;
+}
+.agent-floor-pad[data-pose="working"]:not([data-dim="true"])::after { animation-delay: -1.2s; }
+@keyframes agent-floor-ring {
+  from { transform: translateZ(calc(var(--pad-rise) + 2px)) scale(1); opacity: 0; }
+  15% { opacity: 1; }
+  to { transform: translateZ(calc(var(--pad-rise) + 44px)) scale(0.7); opacity: 0; }
+}
 /* ── The projects on the agent floor ───────────────────────────────────────
    A project in progress is a tower in the lane behind the agents: solid up to
    the share of its tasks that are done (--tower-done), an outline from there
@@ -5949,6 +5982,8 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 @media (prefers-reduced-motion: reduce) {
   :is(.agent-floor-pad, .agent-floor-tower) { transition: none; }
   .agent-floor-pad[data-state="running"] .agent-floor-top::after { animation: none; }
+  .agent-floor-pad[data-pose="working"]::before,
+  .agent-floor-pad[data-pose="working"]::after { display: none; }
   .agent-floor-pad[data-waking="true"]:not([data-state="running"]) .agent-floor-top::after { animation: none; }
   .agent-floor-tower[data-live="true"] :is(.agent-floor-tower-cap, .agent-floor-tower-top:last-child)::after { animation: none; }
   .agent-floor-conduit-flow { animation: none; }
