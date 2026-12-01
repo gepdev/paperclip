@@ -44,12 +44,14 @@ export function agentFloorState(agent: Pick<Agent, "status">, live: boolean): Ag
 
 /**
  * What the character does: it gets ready while its run is queued, works while
- * it runs, and shows its result for a moment after a run that did not fail.
+ * it runs, looks up when a task of it was just freed, and shows its result for
+ * a moment after a run that did not fail.
  */
-export function agentFloorPose(pad: Pick<AgentFloorPad, "state" | "liveRunQueued">, justFinished: boolean): CharacterState {
+export function agentFloorPose(pad: Pick<AgentFloorPad, "state" | "liveRunQueued">, justFinished: boolean, waking = false): CharacterState {
   if (pad.state === "running") return pad.liveRunQueued ? "thinking" : "working";
   if (pad.state === "error") return "confused";
   if (pad.state === "paused") return "sleepy";
+  if (waking) return "listening";
   return justFinished ? "success" : "rest";
 }
 

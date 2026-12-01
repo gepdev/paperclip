@@ -23,6 +23,7 @@ import {
   type AgentFloorState,
   type AgentFloorTower,
 } from "../lib/agent-floor";
+import { UNBLOCK_STEP_MS } from "../hooks/useUnblockCascade";
 import { rankActiveProjects, type ActiveProjectRow } from "../lib/dashboard-active-projects";
 import { queryKeys } from "../lib/queryKeys";
 import { agentStatusVar } from "../lib/status-colors";
@@ -81,8 +82,9 @@ type FloorToken = { key: string; fromAgentId: string; toAgentId?: string; toProj
 
 const projectColor = (project: Pick<Project, "color">) => project.color ?? "var(--muted-foreground)";
 
-function padLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: Project | undefined): string {
+function padLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: Project | undefined, waking: boolean): string {
   const parts = [`${pad.agent.name}: ${stateLabel[pad.state].toLowerCase()}`];
+  if (waking) parts.push("a blocked task of it was just freed");
   if (pad.state === "running" && issueTitle) parts.push(`working on ${issueTitle}`);
   if (pad.state === "running" && project) parts.push(`project ${project.name}`);
   parts.push(`${formatCents(pad.agent.spentMonthlyCents ?? 0)} spent this month`);
@@ -130,9 +132,11 @@ function attention(onAttention: ((on: boolean) => void) | undefined) {
   };
 }
 
-function FloorPad({ pad, pose, issueTitle, project, dim, onPeek, onAttention }: {
+function FloorPad({ pad, pose, issueTitle, project, dim, wakeDelay, onPeek, onAttention }: {
   pad: AgentFloorPad;
   pose: CharacterState;
+  /** A blocked task of the agent was just freed: when the release reaches it, in milliseconds. */
+  wakeDelay?: number;
   issueTitle: string | undefined;
   /** The project of the task the agent is running. */
   project?: Project;
@@ -148,12 +152,15 @@ function FloorPad({ pad, pose, issueTitle, project, dim, onPeek, onAttention }: 
     "--pad-row": pad.row,
     "--pad-rise": `${padRise(pad)}px`,
     "--pad-color": `var(${agentStatusVar[state]})`,
+    ...(wakeDelay !== undefined ? { "--wake-delay": `${wakeDelay}ms` } : {}),
   } as CSSProperties;
+  const waking = wakeDelay !== undefined;
   const shared = {
     className: "agent-floor-pad",
     "data-state": state,
     "data-pose": pose,
     "data-dim": dim ? "true" : undefined,
+    "data-waking": waking ? "true" : undefined,
     style,
     ...attention(onAttention),
   };
@@ -171,11 +178,11 @@ function FloorPad({ pad, pose, issueTitle, project, dim, onPeek, onAttention }: 
     <Tooltip>
       <TooltipTrigger asChild>
         {onPeek ? (
-          <button type="button" {...shared} aria-label={`${padLabel(pad, issueTitle, project)}. Show the live transcript`} onClick={onPeek}>
+          <button type="button" {...shared} aria-label={`${padLabel(pad, issueTitle, project, waking)}. Show the live transcript`} onClick={onPeek}>
             {faces}
           </button>
         ) : (
-          <Link to={agentUrl(agent)} {...shared} aria-label={padLabel(pad, issueTitle, project)}>
+          <Link to={agentUrl(agent)} {...shared} aria-label={padLabel(pad, issueTitle, project, waking)}>
             {faces}
           </Link>
         )}
@@ -277,11 +284,11 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
  * progress, one tower each, and a lit line runs from every running agent to
  * the project it works on. A task that passes from one agent to another
  * travels between their pads, a finished run sends its task to the project's
- * tower, and a running agent opens its live transcript. Built from CSS 3D
- * transforms on plain elements, so every pad and tower stays a control the
- * keyboard can reach.
+ * tower, and a running agent opens its live transcript. An agent whose blocked
+ * task was just freed looks up. Built from CSS 3D transforms on plain
+ * elements, so every pad and tower stays a control the keyboard can reach.
  */
-export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects, issues }: {
+export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects, issues, wakingAgents }: {
   agents: readonly Agent[] | undefined;
   liveRuns: readonly FloorRun[] | undefined;
   issueTitles: ReadonlyMap<string, string>;
@@ -290,6 +297,8 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
   /** With the projects and the tasks, the floor shows which project each agent works on. */
   projects?: readonly Project[];
   issues?: readonly FloorIssue[];
+  /** Agents whose blocked task was just freed → their place in the release (see `useUnblockCascade`). */
+  wakingAgents?: ReadonlyMap<string, number>;
 }) {
   const layout = useMemo(() => layoutAgentFloor(agents ?? [], liveRuns ?? []), [agents, liveRuns]);
   const projectByIssue = useMemo(() => {
@@ -472,11 +481,13 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
               })}
               {layout.pads.map((pad) => {
                 const project = projectOf(pad);
+                const wakeStep = wakingAgents?.get(pad.agent.id);
                 return (
                   <FloorPad
                     key={pad.agent.id}
                     pad={pad}
-                    pose={agentFloorPose(pad, justFinished.has(pad.agent.id))}
+                    pose={agentFloorPose(pad, justFinished.has(pad.agent.id), wakeStep !== undefined)}
+                    wakeDelay={wakeStep !== undefined ? wakeStep * UNBLOCK_STEP_MS : undefined}
                     issueTitle={pad.liveIssueId ? issueTitles.get(pad.liveIssueId) : undefined}
                     project={project}
                     dim={!!focus?.team && !teams.get(focus.projectId)?.has(pad.agent.id)}

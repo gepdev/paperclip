@@ -21,6 +21,7 @@ import { MetricCard } from "../components/MetricCard";
 import { EmptyState } from "../components/EmptyState";
 import { StatusIcon } from "../components/StatusIcon";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
+import { useUnblockCascade } from "../hooks/useUnblockCascade";
 
 import { ActivityRow } from "../components/ActivityRow";
 import { ActivityList } from "../components/ActivityList";
@@ -32,6 +33,7 @@ import { ActiveAgentsPanel } from "../components/ActiveAgentsPanel";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart, getLast14Days, summarizeRunActivity } from "../components/ActivityCharts";
 import { AgentFloor } from "../components/AgentFloor";
 import { ActiveProjectsPanel } from "../components/ActiveProjectsPanel";
+import { UnblockCascadePanel } from "../components/UnblockCascadePanel";
 import { heartbeatsApi } from "../api/heartbeats";
 import { PageSkeleton } from "../components/PageSkeleton";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
@@ -210,6 +212,8 @@ export function Dashboard() {
     () => new Set((liveRuns ?? []).flatMap((run) => (run.issueId ? [run.issueId] : []))),
     [liveRuns],
   );
+  // One read for the blocked-work map and for the floor, which shows the same release.
+  const unblockCascade = useUnblockCascade(selectedCompanyId);
 
   const { data: companyMembers } = useQuery({
     queryKey: queryKeys.access.companyUserDirectory(selectedCompanyId!),
@@ -493,12 +497,14 @@ export function Dashboard() {
 
           <div className="grid gap-4 xl:grid-cols-5">
             <div className="min-w-0 xl:col-span-3">
-              <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} companyId={selectedCompanyId} projects={projects} issues={issues} />
+              <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} companyId={selectedCompanyId} projects={projects} issues={issues} wakingAgents={unblockCascade.wakingAgents} />
             </div>
             <div className="min-w-0 xl:col-span-2">
               <ActiveProjectsPanel projects={projects} issues={issues} liveIssueIds={liveIssueIds} />
             </div>
           </div>
+
+          <UnblockCascadePanel cascade={unblockCascade} blockedCount={data.tasks.blocked} />
 
           <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", SHOW_TASK_PRIORITY_UI ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
             <ChartCard title="Run Activity" subtitle="Last 14 days" value={`${runSummary.total} run${runSummary.total === 1 ? "" : "s"}`}>
