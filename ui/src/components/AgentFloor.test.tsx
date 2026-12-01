@@ -92,6 +92,19 @@ describe("AgentFloor", () => {
     expect(container.querySelectorAll(".agent-floor-handoff")).toHaveLength(1);
   });
 
+  it("wakes the agents whose blocked task was just freed, in the order of the release", async () => {
+    const agents = [agent("a", "Ada", "idle", 10), agent("b", "Bo", "idle", 5), agent("c", "Cy", "idle", 1)];
+    await act(async () => root.render(<AgentFloor agents={agents} liveRuns={[]} issueTitles={new Map()} wakingAgents={new Map([["a", 0], ["b", 3]])} />));
+    const pad = (name: string) => container.querySelector<HTMLElement>(`.agent-floor-pad[aria-label^="${name}:"]`)!;
+    expect(pad("Ada").dataset.waking).toBe("true");
+    expect(pad("Ada").dataset.pose).toBe("listening");
+    expect(pad("Ada").style.getPropertyValue("--wake-delay")).toBe("0ms");
+    expect(pad("Bo").style.getPropertyValue("--wake-delay")).toBe("420ms");
+    expect(pad("Bo").getAttribute("aria-label")).toContain("a blocked task of it was just freed");
+    expect(pad("Cy").dataset.waking).toBeUndefined();
+    expect(pad("Cy").dataset.pose).toBe("rest");
+  });
+
   it("opens the live transcript of a running agent when the floor knows the company", async () => {
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
     const run = { id: "run-1", agentId: "a", agentName: "Builder", issueId: "issue-1", status: "running" };

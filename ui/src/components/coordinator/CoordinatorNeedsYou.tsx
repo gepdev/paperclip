@@ -25,6 +25,7 @@ import { PROPERTIES_PANE_HEADER_SLOT_ID } from "@/components/PropertiesPanel";
 import { SidePanelTab } from "@/components/side-panel";
 import { ToolbarSearch } from "@/components/ToolbarSearch";
 import { ApprovalInlineActions, isCardApproval } from "./ApprovalInlineActions";
+import { UnblockCascadeDisclosure } from "@/components/UnblockCascadePanel";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -244,7 +245,9 @@ export function CoordinatorNeedsYou() {
           : stalledReview ? <><h2 className="text-lg font-medium">Choose how this task continues</h2><p className="text-sm">This task is still in review with no active reviewer or continuation. Return it to work, request changes, or mark the task done.</p><StalledReviewActions footerSlot={taskLink} issueId={item.subject.id} companyId={selectedCompanyId} reviewPolicy={readIssueReviewPolicyMetadata(item.subject.metadata)} approveLabel="Mark task done" onResolved={() => { void feed.refetch(); void recent.refetch(); }} /></>
           : isCardApproval(item) ? <><h2 className="text-lg font-medium">{item.subject.title ?? item.whyNow}</h2><p className="text-sm">{attentionDetailLine(item) ?? item.whyNow}</p><ApprovalInlineActions approvalId={item.subject.id} companyId={selectedCompanyId}
             onOpen={item.subject.href ? () => { if (item.subject.href) navigate(item.subject.href); } : undefined} onResolved={() => { setSavedIds(current => new Set([...current, id])); void feed.refetch(); void recent.refetch(); }} /></>
-          : <><h2 className="text-lg font-medium">{item.subject.title ?? item.whyNow}</h2><p className="text-sm">{attentionDetailLine(item) ?? item.whyNow}</p><Button disabled={!item.subject.href} onClick={() => { if (item.subject.href) navigate(item.subject.href); }}>Open to review<ArrowUpRight className="size-4" /></Button></>}
+          : <><h2 className="text-lg font-medium">{item.subject.title ?? item.whyNow}</h2><p className="text-sm">{attentionDetailLine(item) ?? item.whyNow}</p>
+            {item.detail?.kind === "blocker" && (item.detail.blockedTaskCount ?? 0) > 0 ? <UnblockCascadeDisclosure companyId={selectedCompanyId} blockerId={item.subject.id} /> : null}
+            <Button disabled={!item.subject.href} onClick={() => { if (item.subject.href) navigate(item.subject.href); }}>Open to review<ArrowUpRight className="size-4" /></Button></>}
         {!interaction && !stalledReview ? taskLink : null}
       </article>}
       </CoordinatorTaskMotion>

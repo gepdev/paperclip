@@ -5748,10 +5748,105 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 .agent-floor-tower[data-focus="off"] .agent-floor-face,
 .agent-floor-pad[data-dim="true"] :is(.agent-floor-face, .agent-floor-figure) { opacity: 0.3; }
 :is(.agent-floor-pad, .agent-floor-tower) :is(.agent-floor-face, .agent-floor-figure) { transition: opacity var(--motion-duration-fast) var(--motion-ease-standard); }
+/* An agent whose blocked task was just freed: a ring flashes on its pad when
+   the release reaches it (--wake-delay, see the unblock map below). */
+.agent-floor-pad[data-waking="true"]:not([data-state="running"]) .agent-floor-top::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--status-task-done);
+  animation: agent-floor-wake 1.2s var(--motion-ease-standard) var(--wake-delay, 0ms) 3 both;
+}
+@keyframes agent-floor-wake {
+  from { opacity: 0; }
+  30% { opacity: 1; }
+  to { opacity: 0.15; }
+}
 @media (prefers-reduced-motion: reduce) {
   :is(.agent-floor-pad, .agent-floor-tower) { transition: none; }
   .agent-floor-pad[data-state="running"] .agent-floor-top::after { animation: none; }
+  .agent-floor-pad[data-waking="true"]:not([data-state="running"]) .agent-floor-top::after { animation: none; }
   .agent-floor-tower[data-live="true"] :is(.agent-floor-tower-cap, .agent-floor-tower-top:last-child)::after { animation: none; }
   .agent-floor-conduit-flow { animation: none; }
   .agent-floor-handoff { display: none; }
+}
+/* ── Unblock map: the blocked tasks and what holds them up ─────────────────
+   Columns from left to right: a task stands one column after its blockers.
+   UnblockCascadeMap.tsx places every task (--node-x, --node-y) and draws the
+   lines. A task that was just freed lights up after --unblock-delay, so a
+   release travels along its chain; only opacity and transform move. */
+.unblock-map-scroll { overflow-x: auto; padding: calc(var(--spacing) * 1); }
+.unblock-map { position: relative; margin: 0; padding: 0; list-style: none; }
+.unblock-map-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.unblock-map-edges path {
+  fill: none;
+  stroke: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+  stroke-width: 1.5;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+}
+.unblock-map-edges path[data-focus="on"] { stroke: var(--foreground); }
+.unblock-map-edges path[data-focus="off"] { opacity: 0.2; }
+.unblock-map-edges path.unblock-map-edge-freed {
+  stroke: var(--status-task-done);
+  stroke-width: 2.5;
+  animation: unblock-map-freed var(--motion-duration-slow) var(--motion-ease-out) var(--unblock-delay, 0ms) both;
+}
+.unblock-map-item {
+  position: absolute;
+  left: var(--node-x);
+  top: var(--node-y);
+  width: var(--unblock-node-width);
+  height: var(--unblock-node-height);
+}
+.unblock-map-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border);
+  padding: 0 calc(var(--spacing) * 2.5);
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+}
+.unblock-map-node:hover { background: color-mix(in oklab, var(--accent) 50%, var(--card)); }
+.unblock-map-node[data-needs-you="true"] { box-shadow: inset 0 0 0 1px var(--status-task-blocked); }
+.unblock-map-node[data-top="true"] {
+  box-shadow: inset 0 0 0 2px var(--status-task-blocked), 0 0 0 3px color-mix(in oklab, var(--status-task-blocked) 22%, transparent);
+}
+.unblock-map-node:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.unblock-map-node[data-focus="off"] { opacity: 0.35; }
+.unblock-map-tag {
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--status-task-blocked) 14%, transparent);
+  padding: 0 calc(var(--spacing) * 1);
+  font-size: var(--text-nano);
+  font-weight: var(--font-weight-medium);
+  line-height: calc(var(--spacing) * 4);
+  white-space: nowrap;
+}
+.unblock-map-node[data-freed="true"] .unblock-map-tag { background: color-mix(in oklab, var(--status-task-done) 22%, transparent); }
+.unblock-map-node[data-freed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--status-task-done) 14%, transparent);
+  box-shadow: inset 0 0 0 2px var(--status-task-done);
+  pointer-events: none;
+  animation: unblock-map-freed var(--motion-duration-slow) var(--motion-ease-out) var(--unblock-delay, 0ms) both;
+}
+@keyframes unblock-map-freed {
+  from { opacity: 0; transform: scale(1.08); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .unblock-map-edges path, .unblock-map-node { transition: none; }
+  .unblock-map-edges path.unblock-map-edge-freed, .unblock-map-node[data-freed="true"]::after { animation: none; }
 }

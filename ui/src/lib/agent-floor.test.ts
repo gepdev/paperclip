@@ -84,6 +84,10 @@ describe("what the floor shows changing", () => {
     expect(agentFloorPose({ state: "paused", liveRunQueued: false }, false)).toBe("sleepy");
     expect(agentFloorPose({ state: "idle", liveRunQueued: false }, true)).toBe("success");
     expect(agentFloorPose({ state: "idle", liveRunQueued: false }, false)).toBe("rest");
+    // A blocked task of the agent was just freed: it looks up, unless it already runs or cannot.
+    expect(agentFloorPose({ state: "idle", liveRunQueued: false }, true, true)).toBe("listening");
+    expect(agentFloorPose({ state: "running", liveRunQueued: false }, false, true)).toBe("working");
+    expect(agentFloorPose({ state: "paused", liveRunQueued: false }, false, true)).toBe("sleepy");
   });
 
   it("prefers an agent's running run over one queued behind it", () => {
