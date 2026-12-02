@@ -101,7 +101,8 @@ const invocations = (fs.existsSync(statePath) ? Number(fs.readFileSync(statePath
 fs.writeFileSync(statePath, String(invocations), "utf8");
 const resumed = process.argv.includes("--resume");
 const total = resumed ? invocations : 1;
-console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session, model: "claude-sonnet" }));
+console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session, model: "claude-sonnet",
+  apiKeySource: process.env.PAPERCLIP_TEST_API_KEY_SOURCE }));
 console.log(JSON.stringify({
   type: "result", session_id: session, result: "done", total_cost_usd: total * 0.5,
   usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 7 },
@@ -635,6 +636,45 @@ describe("claude execute", () => {
       expect(withoutBaseline.usageByModel).toBeUndefined();
       expect(withoutBaseline.sessionParams?.modelUsage).toMatchObject({ "claude-sonnet": { inputTokens: 30 } });
     } finally {
+      restore();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("bills a run by key when the CLI reports a key the environment does not show", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-claude-exec-billing-"));
+    const { workspace, commandPath, statePath, restore } = await setupExecuteEnv(root, {
+      commandWriter: writeSessionTotalsClaudeCommand,
+    });
+    const previousKey = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    const run = (runId: string, env: Record<string, string>, sessionParams: Record<string, unknown> | null = null) => execute({
+      runId,
+      agent: { id: "agent-1", companyId: "co-1", name: "Test", adapterType: "claude_local", adapterConfig: { engine: "cli" } },
+      runtime: { sessionId: null, sessionParams, sessionDisplayId: null, taskKey: null },
+      config: { engine: "cli", command: commandPath, cwd: workspace, env: { PAPERCLIP_TEST_STATE_PATH: statePath, ...env }, promptTemplate: "Do work." },
+      context: {},
+      authToken: "tok",
+      onLog: async () => {},
+      onMeta: async () => {},
+    });
+    try {
+      // A key from apiKeyHelper or a settings file: the CLI names it, the environment has none.
+      const helper = await run("run-helper", { PAPERCLIP_TEST_API_KEY_SOURCE: "apiKeyHelper" });
+      expect(helper.billingType).toBe("api");
+      expect(helper.costUsd).toBeCloseTo(0.5);
+
+      // A session saved before its totals were kept: the run's cost is unknown, so it is not a metered receipt.
+      const { modelUsage: _dropped, ...legacy } = sessionCodec.deserialize(sessionCodec.serialize(helper.sessionParams ?? null)) ?? {};
+      const unknownCost = await run("run-helper-legacy", { PAPERCLIP_TEST_API_KEY_SOURCE: "apiKeyHelper" }, legacy);
+      expect(unknownCost.costUsd).toBeNull();
+      expect(unknownCost.billingType).toBe("subscription");
+
+      expect((await run("run-login", { PAPERCLIP_TEST_API_KEY_SOURCE: "none" })).billingType).toBe("subscription");
+      expect((await run("run-silent", {})).billingType).toBe("subscription");
+      expect((await run("run-env-key", { ANTHROPIC_API_KEY: "sk-test" })).billingType).toBe("api");
+    } finally {
+      if (previousKey !== undefined) process.env.ANTHROPIC_API_KEY = previousKey;
       restore();
       await fs.rm(root, { recursive: true, force: true });
     }

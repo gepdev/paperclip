@@ -70,7 +70,7 @@ import {
 import {
   claudeModelUsageTotals,
   claudeModelReceipts,
-  parseClaudeStreamJson, createClaudeStreamParser,
+  parseClaudeStreamJson, createClaudeStreamParser, claudeRunUsesApiKey,
   describeClaudeFailure,
   detectClaudeLoginRequired,
   extractClaudeRetryNotBefore,
@@ -925,6 +925,12 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         : `Claude exited with code ${proc.exitCode ?? -1}`;
     };
 
+    // The environment shows no key when the CLI takes it from apiKeyHelper or a settings file.
+    // Such a run is billed by key together with its cost only: a metered receipt without a price
+    // stops every budget that blocks unpriced usage, and the tokens are recorded either way.
+    const billedAs = (parsed: { apiKeySource: string | null; costUsd: number | null }) =>
+      billingType === "subscription" && claudeRunUsesApiKey(parsed.apiKeySource) && parsed.costUsd !== null ? "api" : billingType;
+
     const runAttempt = async (resumeSessionId: string | null) => {
       await hydrateFreshSessionHandoff(ctx, { resumedSession: Boolean(resumeSessionId) });
       const renderedBootstrapPrompt =
@@ -999,7 +1005,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         const parsed = consumeAccounting(stdout);
         return { usage: parsed.usage ?? undefined, usageBasis: "per_run", costUsd: parsed.costUsd,
           provider: "anthropic", biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
-          billingType, model: Object.keys(parseObject(parsed.modelUsage)).length > 1 ? "mixed" : parsed.model || model,
+          billingType: billedAs(parsed), model: Object.keys(parseObject(parsed.modelUsage)).length > 1 ? "mixed" : parsed.model || model,
             usageByModel: claudeModelReceipts(parsed.modelUsage), complete: parsed.resultJson !== null };
       });
       const proc = await runAdapterExecutionTargetProcess(runId, runtimeExecutionTarget, command, args, {
@@ -1060,7 +1066,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
           model: Object.keys(parseObject(parsedStream.modelUsage)).length > 1 ? "mixed" : parsedStream.model || model,
           usageByModel: claudeModelReceipts(parsedStream.modelUsage),
-          billingType,
+          billingType: billedAs(parsedStream),
           costUsd: parsedStream.costUsd,
           errorMessage: `Timed out after ${timeoutSec}s`,
           errorCode: "timeout",
@@ -1130,7 +1136,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
           model: Object.keys(parseObject(parsedStream.modelUsage)).length > 1 ? "mixed" : parsedStream.model || model,
           usageByModel: claudeModelReceipts(parsedStream.modelUsage),
-          billingType,
+          billingType: billedAs(parsedStream),
           costUsd: parsedStream.costUsd,
           errorMessage: fallbackErrorMessage,
           errorCode,
@@ -1332,7 +1338,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         provider: "anthropic",
         biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
         model: Object.keys(parseObject(runModelUsage)).length > 1 ? "mixed" : parsedStream.model || asString(parsed.model, model),
-        billingType,
+        billingType: billedAs(parsedStream),
         costUsd: parsedStream.costUsd,
         resultJson: mergedResultJson,
         summary: promptBlockedReason ? "" : parsedStream.summary || asString(parsed.result, ""),

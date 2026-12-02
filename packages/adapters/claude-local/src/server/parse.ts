@@ -104,6 +104,13 @@ export function claudeModelUsageSince(modelUsage: unknown, baseline: unknown): R
   return run;
 }
 
+/** The CLI names the key it runs on in its init message. A key that comes from
+ * `apiKeyHelper` or a settings file never shows in the environment the adapter
+ * reads, so this is the only sign that such a run is billed per token. */
+export function claudeRunUsesApiKey(apiKeySource: string | null | undefined): boolean {
+  return Boolean(apiKeySource) && apiKeySource !== "none" && apiKeySource !== "oauth";
+}
+
 export function parseClaudeStreamJson(stdout: string, resumed?: ClaudeResumedSession | null) {
   return createClaudeStreamParser(resumed)(stdout);
 }
@@ -112,6 +119,7 @@ export function parseClaudeStreamJson(stdout: string, resumed?: ClaudeResumedSes
 export function createClaudeStreamParser(resumed?: ClaudeResumedSession | null) {
   let sessionId: string | null = null;
   let model = "";
+  let apiKeySource: string | null = null;
   let finalResult: Record<string, unknown> | null = null;
   let promptBlockedReason: string | null = null;
   const assistantTexts: string[] = [];
@@ -130,6 +138,7 @@ export function createClaudeStreamParser(resumed?: ClaudeResumedSession | null) 
       if (type === "system" && asString(event.subtype, "") === "init") {
         sessionId = asString(event.session_id, sessionId ?? "") || sessionId;
         model = asString(event.model, model);
+        apiKeySource = asString(event.apiKeySource, apiKeySource ?? "") || apiKeySource;
         continue;
       }
 
@@ -180,6 +189,7 @@ export function createClaudeStreamParser(resumed?: ClaudeResumedSession | null) 
       return {
         sessionId,
         model,
+        apiKeySource,
         costUsd: null as number | null,
         usage: messageUsage.size ? { ...observedTotals } : null,
         usageBasis: "per_run" as const,
@@ -215,6 +225,7 @@ export function createClaudeStreamParser(resumed?: ClaudeResumedSession | null) 
     return {
       sessionId,
       model,
+      apiKeySource,
       costUsd,
       usage,
       // The usage is reduced to this CLI invocation above, so mark it per-run
