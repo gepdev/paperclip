@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  claudeRunUsesApiKey,
   claudeModelUsageTotals,
   parseClaudeStreamJson,
   detectClaudeLoginRequired,
@@ -565,6 +566,25 @@ describe("parseClaudeStreamJson usage extraction", () => {
       cachedInputTokens: 20,
     });
     expect(parsed.usageBasis).toBe("per_run");
+  });
+});
+
+describe("claudeRunUsesApiKey", () => {
+  const init = (apiKeySource?: string) =>
+    `${JSON.stringify({ type: "system", subtype: "init", session_id: "sess-1", model: "claude-fable-5", apiKeySource })}\n`;
+
+  it("reads the key source the CLI names in its init message", () => {
+    expect(parseClaudeStreamJson(init("apiKeyHelper")).apiKeySource).toBe("apiKeyHelper");
+    expect(parseClaudeStreamJson(init()).apiKeySource).toBeNull();
+    expect(parseClaudeStreamJson(`${init("apiKeyHelper")}${JSON.stringify({ type: "result", session_id: "sess-1", result: "done" })}\n`).apiKeySource).toBe("apiKeyHelper");
+  });
+
+  it("takes any named key as a key and a login as none", () => {
+    expect(claudeRunUsesApiKey("apiKeyHelper")).toBe(true);
+    expect(claudeRunUsesApiKey("ANTHROPIC_API_KEY")).toBe(true);
+    expect(claudeRunUsesApiKey("none")).toBe(false);
+    expect(claudeRunUsesApiKey("oauth")).toBe(false);
+    expect(claudeRunUsesApiKey(null)).toBe(false);
   });
 });
 
