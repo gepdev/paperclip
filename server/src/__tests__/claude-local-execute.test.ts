@@ -89,6 +89,31 @@ console.log(JSON.stringify({ type: "result", session_id: "11111111-1111-4111-811
   await fs.chmod(commandPath, 0o755);
 }
 
+/** Like the real CLI, reports `modelUsage` and `total_cost_usd` for the whole session once it is resumed. */
+async function writeSessionTotalsClaudeCommand(commandPath: string): Promise<void> {
+  const script = `#!/usr/bin/env node
+if (process.argv.includes("--version")) { console.log("2.1.334 (Claude Code)"); process.exit(0); }
+const fs = require("node:fs");
+fs.readFileSync(0, "utf8");
+const session = "11111111-1111-4111-8111-111111111111";
+const statePath = process.env.PAPERCLIP_TEST_STATE_PATH;
+const invocations = (fs.existsSync(statePath) ? Number(fs.readFileSync(statePath, "utf8")) : 0) + 1;
+fs.writeFileSync(statePath, String(invocations), "utf8");
+const resumed = process.argv.includes("--resume");
+const total = resumed ? invocations : 1;
+console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session, model: "claude-sonnet" }));
+console.log(JSON.stringify({
+  type: "result", session_id: session, result: "done", total_cost_usd: total * 0.5,
+  usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 7 },
+  modelUsage: { "claude-sonnet": {
+    inputTokens: total * 10, cacheCreationInputTokens: total * 100, cacheReadInputTokens: total * 1000,
+    outputTokens: total * 9, costUSD: total * 0.5 } },
+}));
+`;
+  await fs.writeFile(commandPath, script, "utf8");
+  await fs.chmod(commandPath, 0o755);
+}
+
 async function writeHelpWithoutEffortClaudeCommand(commandPath: string): Promise<void> {
   const script = `#!/usr/bin/env node
 if (process.argv.includes("--version")) { console.log("2.1.286 (Claude Code)"); process.exit(0); }
@@ -566,6 +591,49 @@ describe("claude execute", () => {
       const captured = JSON.parse(await fs.readFile(capturePath, "utf-8"));
       expect(captured.argv).not.toContain("--append-system-prompt-file");
       expect(captured.argv).toContain("--resume");
+    } finally {
+      restore();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts a resumed session's run from the totals of the session's previous result", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-claude-exec-usage-"));
+    const { workspace, commandPath, statePath, restore } = await setupExecuteEnv(root, {
+      commandWriter: writeSessionTotalsClaudeCommand,
+    });
+    const run = (runId: string, sessionParams: Record<string, unknown> | null) => execute({
+      runId,
+      agent: { id: "agent-1", companyId: "co-1", name: "Test", adapterType: "claude_local", adapterConfig: { engine: "cli" } },
+      runtime: { sessionId: null, sessionParams, sessionDisplayId: null, taskKey: null },
+      config: { engine: "cli", command: commandPath, cwd: workspace, env: { PAPERCLIP_TEST_STATE_PATH: statePath }, promptTemplate: "Do work." },
+      context: {},
+      authToken: "tok",
+      onLog: async () => {},
+      onMeta: async () => {},
+    });
+    const stored = (params: Record<string, unknown> | null | undefined) =>
+      sessionCodec.deserialize(sessionCodec.serialize(params ?? null));
+    const oneInvocation = { inputTokens: 110, cachedInputTokens: 1000, outputTokens: 9 };
+    try {
+      const fresh = await run("run-fresh", null);
+      expect(fresh.usage).toEqual(oneInvocation);
+      expect(fresh.costUsd).toBeCloseTo(0.5);
+
+      // The CLI now reports two invocations; the run is charged the second one.
+      const resumed = await run("run-resumed", stored(fresh.sessionParams));
+      expect(resumed.usage).toEqual(oneInvocation);
+      expect(resumed.costUsd).toBeCloseTo(0.5);
+      expect(resumed.usageByModel).toEqual([{ model: "claude-sonnet", usage: oneInvocation, costUsd: 0.5 }]);
+      expect(resumed.sessionParams?.modelUsage).toMatchObject({ "claude-sonnet": { inputTokens: 20, outputTokens: 18 } });
+
+      // A session saved before the totals were kept: only the result's own usage block is per-run.
+      const { modelUsage: _dropped, ...legacy } = stored(resumed.sessionParams) ?? {};
+      const withoutBaseline = await run("run-legacy", legacy);
+      expect(withoutBaseline.usage).toEqual({ inputTokens: 110, cachedInputTokens: 1000, outputTokens: 7 });
+      expect(withoutBaseline.costUsd).toBeNull();
+      expect(withoutBaseline.usageByModel).toBeUndefined();
+      expect(withoutBaseline.sessionParams?.modelUsage).toMatchObject({ "claude-sonnet": { inputTokens: 30 } });
     } finally {
       restore();
       await fs.rm(root, { recursive: true, force: true });
