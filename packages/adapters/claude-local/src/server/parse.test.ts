@@ -568,6 +568,64 @@ describe("parseClaudeStreamJson usage extraction", () => {
   });
 });
 
+describe("parseClaudeStreamJson usage of a resumed session", () => {
+  const sessionTotals = (invocations: number) => ({
+    "claude-fable-5": {
+      inputTokens: 10 * invocations,
+      outputTokens: 5 * invocations,
+      cacheReadInputTokens: 1_000 * invocations,
+      cacheCreationInputTokens: 100 * invocations,
+      costUSD: 0.5 * invocations,
+    },
+  });
+  const result = (modelUsage: unknown) =>
+    `${JSON.stringify({
+      type: "result",
+      session_id: "sess-1",
+      result: "done",
+      total_cost_usd: 1.5,
+      usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1_000, output_tokens: 4 },
+      modelUsage,
+    })}\n`;
+  const oneInvocation = { inputTokens: 110, outputTokens: 5, cachedInputTokens: 1_000 };
+
+  it("subtracts the totals the session's previous result reported", () => {
+    const parsed = parseClaudeStreamJson(result(sessionTotals(3)), { sessionId: "sess-1", modelUsage: sessionTotals(2) });
+    expect(parsed.usage).toEqual(oneInvocation);
+    expect(parsed.costUsd).toBeCloseTo(0.5);
+    expect(parsed.modelUsage).toMatchObject({ "claude-fable-5": { inputTokens: 10, costUSD: 0.5 } });
+    expect(parsed.resultJson?.modelUsage).toEqual(sessionTotals(3));
+  });
+
+  it("leaves out a model the session used only before this invocation", () => {
+    const parsed = parseClaudeStreamJson(
+      result({ ...sessionTotals(3), "claude-haiku": { inputTokens: 7, outputTokens: 1, costUSD: 0.01 } }),
+      { sessionId: "sess-1", modelUsage: { ...sessionTotals(2), "claude-haiku": { inputTokens: 7, outputTokens: 1, costUSD: 0.01 } } },
+    );
+    expect(Object.keys(parsed.modelUsage as object)).toEqual(["claude-fable-5"]);
+    expect(parsed.usage).toEqual(oneInvocation);
+  });
+
+  it("keeps the reported totals when a counter is below the baseline", () => {
+    const parsed = parseClaudeStreamJson(result(sessionTotals(1)), { sessionId: "sess-1", modelUsage: sessionTotals(2) });
+    expect(parsed.usage).toEqual(oneInvocation);
+    expect(parsed.costUsd).toBeCloseTo(1.5);
+  });
+
+  it("uses the result usage block when the session has no stored totals", () => {
+    const parsed = parseClaudeStreamJson(result(sessionTotals(3)), { sessionId: "sess-1" });
+    expect(parsed.usage).toEqual({ inputTokens: 110, outputTokens: 4, cachedInputTokens: 1_000 });
+    expect(parsed.costUsd).toBeNull();
+    expect(parsed.modelUsage).toBeUndefined();
+  });
+
+  it("keeps the reported totals when the CLI answered with another session", () => {
+    const parsed = parseClaudeStreamJson(result(sessionTotals(1)), { sessionId: "sess-0", modelUsage: sessionTotals(2) });
+    expect(parsed.usage).toEqual(oneInvocation);
+    expect(parsed.costUsd).toBeCloseTo(1.5);
+  });
+});
+
 describe("interrupted Claude accounting", () => {
   it("retains partial usage and replaces repeated message snapshots", () => {
     const events = [
