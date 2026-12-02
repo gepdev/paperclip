@@ -992,13 +992,15 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         });
       }
 
-      const consumeAccounting = createClaudeStreamParser();
+      // The baseline belongs to the session this attempt resumes; a fresh attempt has none.
+      const resumed = resumeSessionId ? { sessionId: resumeSessionId, modelUsage: runtimeSessionParams.modelUsage } : null;
+      const consumeAccounting = createClaudeStreamParser(resumed);
       const accountingLog = createUsageCheckpointLog(onLog, ctx.onUsage, stdout => {
         const parsed = consumeAccounting(stdout);
         return { usage: parsed.usage ?? undefined, usageBasis: "per_run", costUsd: parsed.costUsd,
           provider: "anthropic", biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
-          billingType, model: Object.keys(parseObject(parsed.resultJson?.modelUsage)).length > 1 ? "mixed" : parsed.model || model,
-            usageByModel: claudeModelReceipts(parsed.resultJson?.modelUsage), complete: parsed.resultJson !== null };
+          billingType, model: Object.keys(parseObject(parsed.modelUsage)).length > 1 ? "mixed" : parsed.model || model,
+            usageByModel: claudeModelReceipts(parsed.modelUsage), complete: parsed.resultJson !== null };
       });
       const proc = await runAdapterExecutionTargetProcess(runId, runtimeExecutionTarget, command, args, {
         onProcessStopped: providerStop.beginInvocation(),
@@ -1020,7 +1022,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
       });
       await accountingLog.flush();
 
-      const parsedStream = parseClaudeStreamJson(proc.stdout);
+      const parsedStream = parseClaudeStreamJson(proc.stdout, resumed);
       const parsed = parsedStream.resultJson ?? parseJson(proc.stdout);
       return { proc, parsedStream, parsed };
     };
@@ -1056,8 +1058,8 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           usageBasis: "per_run",
           provider: "anthropic",
           biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
-          model: Object.keys(parseObject(parsedStream.resultJson?.modelUsage)).length > 1 ? "mixed" : parsedStream.model || model,
-          usageByModel: claudeModelReceipts(parsedStream.resultJson?.modelUsage),
+          model: Object.keys(parseObject(parsedStream.modelUsage)).length > 1 ? "mixed" : parsedStream.model || model,
+          usageByModel: claudeModelReceipts(parsedStream.modelUsage),
           billingType,
           costUsd: parsedStream.costUsd,
           errorMessage: `Timed out after ${timeoutSec}s`,
@@ -1126,8 +1128,8 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           usageBasis: "per_run",
           provider: "anthropic",
           biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
-          model: Object.keys(parseObject(parsedStream.resultJson?.modelUsage)).length > 1 ? "mixed" : parsedStream.model || model,
-          usageByModel: claudeModelReceipts(parsedStream.resultJson?.modelUsage),
+          model: Object.keys(parseObject(parsedStream.modelUsage)).length > 1 ? "mixed" : parsedStream.model || model,
+          usageByModel: claudeModelReceipts(parsedStream.modelUsage),
           billingType,
           costUsd: parsedStream.costUsd,
           errorMessage: fallbackErrorMessage,
@@ -1154,6 +1156,8 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         };
       }
 
+      // What this invocation used: the stream parser reduces a resumed session's totals to it.
+      const runModelUsage = parsedStream.resultJson ? parsedStream.modelUsage : parsed.modelUsage;
       const fallbackModelUsageTotals = parsedStream.usage ? null : claudeModelUsageTotals(parsed.modelUsage);
       const usage =
         parsedStream.usage ??
@@ -1195,11 +1199,16 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
       // calls clearTaskSessions on the next heartbeat. See RED-978 / RED-976.
       const shouldDropSessionForPoison = poisonedPreviousMessageId;
       const resolvedSessionId = shouldDropSessionForPoison ? null : rawResolvedSessionId;
+      // The CLI's own totals for the session, kept so the next resumed run can subtract them.
+      const sessionModelUsage = Object.keys(parseObject(parsed.modelUsage)).length > 0
+        ? parsed.modelUsage
+        : resolvedSessionId === runtimeSessionId ? runtimeSessionParams.modelUsage : undefined;
       const resolvedSessionParams = resolvedSessionId
         ? ({
           sessionId: resolvedSessionId,
           ...(sshSessionState ? { sshClaudeConversationId: sshSessionState.conversationId, sshClaudeAccountScope: sshSessionState.scope } : {}),
           cwd,
+          ...(sessionModelUsage ? { modelUsage: sessionModelUsage } : {}),
           promptBundleKey: promptBundle.bundleKey,
           mcpServerIdentity: runtimeMcpIdentity,
           ...(executionTargetIsRemote
@@ -1315,14 +1324,14 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         retryNotBefore: transientRetryNotBefore ? transientRetryNotBefore.toISOString() : null,
         errorMeta,
         usage,
-        usageByModel: claudeModelReceipts(parsed.modelUsage),
+        usageByModel: claudeModelReceipts(runModelUsage),
         ...(usageBasis ? { usageBasis } : {}),
         sessionId: resolvedSessionId,
         sessionParams: resolvedSessionParams,
         sessionDisplayId: resolvedSessionId,
         provider: "anthropic",
         biller: isBedrockAuth(effectiveEnv) ? "aws_bedrock" : "anthropic",
-        model: Object.keys(parseObject(parsed.modelUsage)).length > 1 ? "mixed" : parsedStream.model || asString(parsed.model, model),
+        model: Object.keys(parseObject(runModelUsage)).length > 1 ? "mixed" : parsedStream.model || asString(parsed.model, model),
         billingType,
         costUsd: parsedStream.costUsd,
         resultJson: mergedResultJson,

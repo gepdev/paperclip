@@ -66,12 +66,50 @@ export function claudeModelReceipts(modelUsage: unknown) {
   return receipts.every((part) => part !== null) ? receipts : undefined;
 }
 
-export function parseClaudeStreamJson(stdout: string) {
-  return createClaudeStreamParser()(stdout);
+/** The session a run resumes, with the `modelUsage` the session's previous result reported. */
+export interface ClaudeResumedSession {
+  sessionId: string;
+  modelUsage?: unknown;
+}
+
+const CLAUDE_MODEL_USAGE_COUNTERS = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"] as const;
+
+function claudeModelUsageCostUsd(modelUsage: unknown): number {
+  return Object.values(parseObject(modelUsage)).reduce<number>((sum, entry) => sum + asNumber(parseObject(entry).costUSD, 0), 0);
+}
+
+/**
+ * `claude --resume` restores the cost state of the session, so the `modelUsage`
+ * of its result covers every invocation of the session so far. Subtract what the
+ * previous result of the session reported to get the usage of this invocation.
+ * Returns null when a counter is below its baseline: the CLI started from zero.
+ */
+export function claudeModelUsageSince(modelUsage: unknown, baseline: unknown): Record<string, unknown> | null {
+  const previous = parseObject(baseline);
+  const run: Record<string, unknown> = {};
+  for (const [model, raw] of Object.entries(parseObject(modelUsage))) {
+    const entry = parseObject(raw);
+    const before = parseObject(previous[model]);
+    const delta: Record<string, unknown> = { ...entry };
+    for (const counter of CLAUDE_MODEL_USAGE_COUNTERS) {
+      const value = asNumber(entry[counter], 0) - asNumber(before[counter], 0);
+      if (value < 0) return null;
+      delta[counter] = value;
+    }
+    // A model the session used before this invocation only is not part of it.
+    if (CLAUDE_MODEL_USAGE_COUNTERS.every((counter) => delta[counter] === 0)) continue;
+    if (typeof entry.costUSD === "number") delta.costUSD = Math.max(0, entry.costUSD - asNumber(before.costUSD, 0));
+    run[model] = delta;
+  }
+  return run;
+}
+
+export function parseClaudeStreamJson(stdout: string, resumed?: ClaudeResumedSession | null) {
+  return createClaudeStreamParser(resumed)(stdout);
 }
 
 /** Consume complete JSONL records once, retaining protocol accounting state. */
-export function createClaudeStreamParser() {
+export function createClaudeStreamParser(resumed?: ClaudeResumedSession | null) {
   let sessionId: string | null = null;
   let model = "";
   let finalResult: Record<string, unknown> | null = null;
@@ -146,12 +184,21 @@ export function createClaudeStreamParser() {
         usage: messageUsage.size ? { ...observedTotals } : null,
         usageBasis: "per_run" as const,
         summary: assistantTexts.join("\n\n").trim(),
+        modelUsage: undefined as unknown,
         resultJson: null as Record<string, unknown> | null,
         promptBlockedReason,
       };
     }
 
-    const modelUsageTotals = claudeModelUsageTotals(finalResult.modelUsage);
+    // On a resumed session the CLI's modelUsage and total_cost_usd are session
+    // totals. With the previous result's modelUsage they reduce to this
+    // invocation; without it only the result's own usage block is per-run, so
+    // the per-model split and the cost are unknown.
+    const resumedHere = resumed != null && sessionId === resumed.sessionId;
+    const hasBaseline = resumedHere && Object.keys(parseObject(resumed.modelUsage)).length > 0;
+    const sinceBaseline = hasBaseline ? claudeModelUsageSince(finalResult.modelUsage, resumed.modelUsage) : null;
+    const modelUsage: unknown = sinceBaseline ?? (resumedHere && !hasBaseline ? undefined : finalResult.modelUsage);
+    const modelUsageTotals = claudeModelUsageTotals(modelUsage);
     const usageObj = parseObject(finalResult.usage);
     const usage: UsageSummary = modelUsageTotals ?? {
       inputTokens: asNumber(usageObj.input_tokens, 0) + asNumber(usageObj.cache_creation_input_tokens, 0),
@@ -159,7 +206,10 @@ export function createClaudeStreamParser() {
       outputTokens: asNumber(usageObj.output_tokens, 0),
     };
     const costRaw = finalResult.total_cost_usd;
-    const costUsd = typeof costRaw === "number" && Number.isFinite(costRaw) ? costRaw : null;
+    const totalCostUsd = typeof costRaw === "number" && Number.isFinite(costRaw) ? costRaw : null;
+    const costUsd = sinceBaseline
+      ? (totalCostUsd === null ? null : Math.max(0, totalCostUsd - claudeModelUsageCostUsd(resumed?.modelUsage)))
+      : resumedHere && !hasBaseline ? null : totalCostUsd;
     const summary = asString(finalResult.result, assistantTexts.join("\n\n")).trim();
 
     return {
@@ -167,10 +217,12 @@ export function createClaudeStreamParser() {
       model,
       costUsd,
       usage,
-      // modelUsage covers exactly this CLI invocation, so mark it per-run to
-      // keep the server from applying its session-cumulative delta heuristic.
+      // The usage is reduced to this CLI invocation above, so mark it per-run
+      // to keep the server from applying its session-cumulative delta heuristic.
       usageBasis: "per_run" as const,
       summary,
+      /** Per-model usage of this invocation; `resultJson.modelUsage` keeps what the CLI reported. */
+      modelUsage,
       resultJson: finalResult,
       promptBlockedReason,
     };
