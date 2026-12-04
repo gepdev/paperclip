@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
-const INITIAL_ROWS = 100;
-const ROW_BATCH = 150;
+// One screen of rows first: the rows below the fold cost most of the page's
+// main-thread time and nobody sees them before the first scroll. The first
+// batch after it brings the list to a hundred rows.
+const INITIAL_ROWS = 30;
+const ROW_BATCH = 70;
 const rememberedBudgets = new Map<string, number>();
 
 /** Bound React work across the whole tree. A view/filter change resets the
