@@ -2,7 +2,7 @@ import { LiveTranscriptInterests, DISCONNECTED_TRANSCRIPT_STREAM } from "../lib/
 import { RUN_STARTUP_STAGES, resolveAgentAppearance, TASK_IDENTITY_CHANGED_FIELD, issueActivityChangesTaskIdentity, type RunStartupStage } from "@paperclipai/shared";
 import { getPageVisibility, usePageVisibility } from "../lib/page-visibility";
 import { createLiveQueryRecovery } from "../lib/live-query-recovery";
-import { isLiveReconciledQuery } from "../lib/live-reconcile";
+import { isFirstOpenReconciledQuery, isLiveReconciledQuery } from "../lib/live-reconcile";
 import { refreshPendingTaskBrowserReads, refreshTaskBrowsers } from "../lib/task-browsers-refresh";
 import { refreshRecentTaskSummaries } from "../lib/recent-task-summary-refresh";
 import { invalidateInteractionRecordViews } from "../lib/attention-record-views";
@@ -2616,11 +2616,7 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
         refreshPendingTaskBrowserReads(queryClient);
         void queryClient.invalidateQueries({
           type: "active",
-          predicate: initialHealthyOpen ? (query) => {
-            const key = JSON.stringify(query.queryKey);
-            return isLiveReconciledQuery(query)
-              && key !== JSON.stringify(queryKeys.auth.session) && key !== JSON.stringify(queryKeys.health);
-          } : isLiveReconciledQuery,
+          predicate: initialHealthyOpen ? isFirstOpenReconciledQuery : isLiveReconciledQuery,
         }, { cancelRefetch: false });
         reconnectAttempt = 0;
       };

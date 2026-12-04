@@ -38,6 +38,30 @@ export function isLiveReconciledQuery(query: Pick<Query, "queryKey">) {
   return !LIVE_EVENT_FREE_QUERY_KEYS.some((prefix) => startsWith(query.queryKey, prefix));
 }
 
+/**
+ * Reads that are complete before the socket can open for the first time.
+ *
+ * The socket needs the session, the server's mode and the selected company, so
+ * the session, health and company-list reads always finish before its first
+ * open, and that open's reconcile fetched each of them a second time on every
+ * page load. No company event updates the session, health or board access, and
+ * the company list was read moments earlier. A reconnect and a tab return
+ * still reconcile all four: they detect sign-out, a restart and a changed
+ * company after a real gap.
+ */
+export const FIRST_OPEN_SETTLED_QUERY_KEYS: readonly QueryKey[] = [
+  queryKeys.auth.session,
+  queryKeys.health,
+  queryKeys.access.currentBoardAccess,
+  ["companies", "list"],
+];
+
+/** Whether the reconcile of the first healthy socket open should refresh this query. */
+export function isFirstOpenReconciledQuery(query: Pick<Query, "queryKey">) {
+  return isLiveReconciledQuery(query)
+    && !FIRST_OPEN_SETTLED_QUERY_KEYS.some((prefix) => startsWith(query.queryKey, prefix));
+}
+
 /** Gives the event-free reads a longer stale time, so tab focus does not refetch them each time. */
 export function applyLiveEventFreeQueryDefaults(client: QueryClient) {
   for (const queryKey of LIVE_EVENT_FREE_QUERY_KEYS) {

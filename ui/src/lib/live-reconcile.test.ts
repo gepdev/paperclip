@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   LIVE_EVENT_FREE_STALE_TIME_MS,
   applyLiveEventFreeQueryDefaults,
+  isFirstOpenReconciledQuery,
   isLiveReconciledQuery,
 } from "./live-reconcile";
 import { queryKeys } from "./queryKeys";
@@ -36,6 +37,27 @@ describe("live reconcile scope", () => {
       queryKeys.agentSetupProgress("progress-1"),
     ]) {
       expect(isLiveReconciledQuery({ queryKey }), JSON.stringify(queryKey)).toBe(true);
+    }
+  });
+
+  it("leaves the reads the socket waited for out of its first open", () => {
+    for (const queryKey of [
+      queryKeys.auth.session,
+      queryKeys.health,
+      queryKeys.access.currentBoardAccess,
+      [...queryKeys.access.currentBoardAccess, "user-1"],
+      queryKeys.companies.list("user-1"),
+      queryKeys.instance.experimentalSettings,
+    ]) {
+      expect(isFirstOpenReconciledQuery({ queryKey }), JSON.stringify(queryKey)).toBe(false);
+    }
+    for (const queryKey of [
+      queryKeys.companies.detail("company-1"),
+      queryKeys.companies.stats,
+      queryKeys.agents.list("company-1"),
+      queryKeys.projects.all("company-1"),
+    ]) {
+      expect(isFirstOpenReconciledQuery({ queryKey }), JSON.stringify(queryKey)).toBe(true);
     }
   });
 
