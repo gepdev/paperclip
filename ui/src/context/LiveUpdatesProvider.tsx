@@ -643,6 +643,9 @@ function invalidateVisibleIssueRunQueries(
     queryClient.invalidateQueries({ queryKey: queryKeys.issues.runs(issueRef) });
     queryClient.invalidateQueries({ queryKey: queryKeys.issues.liveRuns(issueRef) });
     queryClient.invalidateQueries({ queryKey: queryKeys.issues.activeRun(issueRef) });
+    // The comment queue is derived from the task's run. The open task reads it
+    // on these events and no longer every second.
+    queryClient.invalidateQueries({ queryKey: queryKeys.issues.queuedComments(issueRef) });
     if (status && TERMINAL_RUN_STATUSES.has(status)) {
       // A final comment can race the last in-flight history fetch. Reconcile
       // persisted messages after the turn settles.
@@ -1682,6 +1685,10 @@ function invalidateActivityQueries(
         queryClient.invalidateQueries({ queryKey: queryKeys.issues.activity(ref), ...invalidationOptions });
         if (action === "issue.comment_added" || action === "issue.conversation_session_started") {
           queryClient.invalidateQueries({ queryKey: queryKeys.issues.comments(ref), ...invalidationOptions });
+        }
+        if (action === "issue.comment_added") {
+          // A comment sent to a working agent joins its queue.
+          queryClient.invalidateQueries({ queryKey: queryKeys.issues.queuedComments(ref) });
         }
         if (action?.startsWith("issue.attachment_") || action?.startsWith("issue.work_product_")) {
           // These cards are durable API objects, not streamed text. Refresh the

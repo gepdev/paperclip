@@ -1267,6 +1267,9 @@ describe("LiveUpdatesProvider issue invalidation", () => {
       queryKey: queryKeys.issues.comments("issue-1"),
       refetchType: "inactive",
     });
+    expect(invalidations).toContainEqual({
+      queryKey: queryKeys.issues.queuedComments("issue-1"),
+    });
   });
 
   it("refetches visible comments when an authenticated event omits hydration details", () => {
@@ -1361,6 +1364,9 @@ describe("LiveUpdatesProvider issue invalidation", () => {
     });
     expect(invalidations).toContainEqual({
       queryKey: queryKeys.issues.activeRun("issue-1"),
+    });
+    expect(invalidations).toContainEqual({
+      queryKey: queryKeys.issues.queuedComments("issue-1"),
     });
     // A native finalizer can persist its selected response without a separate
     // comment_added event. Terminal refresh must pick up that canonical reply.
