@@ -89,16 +89,16 @@ describe("TaskList progressive rendering", () => {
   it("bounds the first render, reveals batches, and retains mounted rows through enrichment and append", async () => {
     const items = tasks(400);
     await render(items);
-    expect(rows()).toHaveLength(100);
+    expect(rows()).toHaveLength(30);
     const first = rows()[0];
     await more();
-    expect(rows()).toHaveLength(250);
+    expect(rows()).toHaveLength(100);
     await render(items.map(item => ({ ...item, assignee: "New name" })));
-    expect(rows()).toHaveLength(250);
+    expect(rows()).toHaveLength(100);
     expect(rows()[0]).toBe(first);
     await render(tasks(450));
-    expect(rows()).toHaveLength(250);
-    await more(); await more();
+    expect(rows()).toHaveLength(100);
+    for (let batch = 0; batch < 5; batch += 1) await more();
     expect(rows()).toHaveLength(450);
     expect(host.textContent).not.toContain("Show more tasks");
   });
@@ -109,27 +109,27 @@ describe("TaskList progressive rendering", () => {
     const originalRows = [...rows()];
     const older = tasks(20).map((item, i) => ({ issue: { ...item.issue, id: `older-${i}`, identifier: `PAP-${i + 1}`, updatedAt: new Date(200_000 - i) } }));
     await render([...items, ...older], "company:person:paged");
-    expect(rows()).toHaveLength(220);
+    expect(rows()).toHaveLength(120);
     expect(originalRows.every(row => row.isConnected)).toBe(true);
     expect(rows()[0].getAttribute("data-issue-row-details")).toBe("older-0");
     await act(async () => root.unmount());
     root = createRoot(host);
     await render([...items, ...older], "company:person:paged");
-    expect(rows()).toHaveLength(220);
+    expect(rows()).toHaveLength(120);
   });
 
   it("uses one budget across a large expanded tree, preserving its disclosure and parent", async () => {
     const parent = { issue: createIssue({ id: "root", title: "Root", parentId: null }) };
     await render([parent, ...tasks(220, "root")]);
-    expect(rows()).toHaveLength(100);
+    expect(rows()).toHaveLength(30);
     expect(rows()[0].getAttribute("data-issue-row-details")).toBe("root");
     const collapse = host.querySelector<HTMLButtonElement>('button[aria-label="Collapse Root"]')!;
     await act(async () => collapse.click());
     expect(rows()).toHaveLength(1);
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Expand Root"]')!.click());
-    expect(rows()).toHaveLength(100);
+    expect(rows()).toHaveLength(30);
     await more();
-    expect(rows()).toHaveLength(221);
+    expect(rows()).toHaveLength(100);
   });
   it("reveals more when the sentinel intersects and resets the budget for a different result set", async () => {
     let intersect!: (entries: { isIntersecting: boolean }[]) => void;
@@ -138,10 +138,10 @@ describe("TaskList progressive rendering", () => {
       observe() {} disconnect() {}
     });
     await render(tasks(300));
-    expect(rows()).toHaveLength(100);
+    expect(rows()).toHaveLength(30);
     await act(async () => intersect([{ isIntersecting: true }]));
-    expect(rows()).toHaveLength(250);
-    await render(tasks(300).map(item => ({ issue: { ...item.issue, id: `other-${item.issue.id}` } })), "different-filter");
     expect(rows()).toHaveLength(100);
+    await render(tasks(300).map(item => ({ issue: { ...item.issue, id: `other-${item.issue.id}` } })), "different-filter");
+    expect(rows()).toHaveLength(30);
   });
 });
