@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "./CommandPalette";
+import { CoordinatorPresentation } from "./coordinator/CoordinatorPresentation";
 import { queryKeys } from "../lib/queryKeys";
 
 function act(callback: () => void | Promise<void>) {
@@ -49,6 +50,12 @@ const mockInstanceSettingsApi = vi.hoisted(() => ({
 
 const mockAuthApi = vi.hoisted(() => ({
   getSession: vi.fn(),
+}));
+
+const combinedInboxTasksState = vi.hoisted(() => ({ enabled: false, loaded: true }));
+
+vi.mock("@/hooks/useCombinedInboxTasksEnabled", () => ({
+  useCombinedInboxTasksEnabled: () => combinedInboxTasksState,
 }));
 
 vi.mock("../context/CompanyContext", () => ({
@@ -205,6 +212,7 @@ describe("CommandPalette", () => {
     mockInstanceSettingsApi.getExperimental.mockReset();
     mockAuthApi.getSession.mockReset();
     navigateState.navigate.mockReset();
+    combinedInboxTasksState.enabled = false;
     locationState.location.pathname = "/";
     locationState.location.search = "";
     locationState.location.hash = "";
@@ -243,6 +251,71 @@ describe("CommandPalette", () => {
         includeRoutineExecutions: true,
       });
     });
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  function clickCommand(label: string) {
+    const command = [...container.querySelectorAll("button")].find((button) => button.textContent?.startsWith(label));
+    expect(command, `command "${label}"`).toBeDefined();
+    act(() => {
+      command!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  it("leads Inbox to the task inbox outside the coordinator shell", async () => {
+    const { root } = renderWithQueryClient(<CommandPalette />, container);
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+    });
+
+    expect(container.textContent).not.toContain("My work");
+    clickCommand("Inbox");
+    expect(navigateState.navigate).toHaveBeenCalledWith("/inbox");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("leads Inbox to what needs the person in the coordinator shell, and keeps My work apart", async () => {
+    combinedInboxTasksState.enabled = true;
+    const { root } = renderWithQueryClient(
+      <CoordinatorPresentation.Provider value><CommandPalette /></CoordinatorPresentation.Provider>,
+      container,
+    );
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+    });
+    clickCommand("Inbox");
+    expect(navigateState.navigate).toHaveBeenLastCalledWith("/decisions");
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+    });
+    clickCommand("My work");
+    expect(navigateState.navigate).toHaveBeenLastCalledWith("/issues?view=mine");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("offers no Inbox where the task inbox is a view of Tasks and there is no coordinator Inbox", async () => {
+    combinedInboxTasksState.enabled = true;
+    const { root } = renderWithQueryClient(<CommandPalette />, container);
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+    });
+
+    const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
+    expect(labels).toContain("My work");
+    expect(labels).not.toContain("Inbox");
 
     act(() => {
       root.unmount();
