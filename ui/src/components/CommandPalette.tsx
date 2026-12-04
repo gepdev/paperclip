@@ -12,6 +12,8 @@ import { authApi } from "../api/auth";
 import { agentsApi } from "../api/agents";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
+import { inboxHref } from "../lib/inbox-destination";
+import { useCoordinatorPresentation } from "./coordinator/CoordinatorPresentation";
 import {
   CommandDialog,
   CommandEmpty,
@@ -33,6 +35,7 @@ import {
   History,
   SquarePen,
   FileCode2,
+  ListTodo,
   Plus,
   Search,
 } from "lucide-react";
@@ -107,6 +110,7 @@ export function CommandPalette() {
   });
   const { enabled: combinedInboxTasksEnabled } = useCombinedInboxTasksEnabled();
   const { enabled: responsibilitiesEnabled } = useResponsibilitiesEnabled();
+  const coordinatorWorkspace = useCoordinatorPresentation();
   const fileViewerEnabled = experimentalSettings?.enableExperimentalFileViewer === true;
 
   useEffect(() => {
@@ -369,10 +373,21 @@ export function CommandPalette() {
               Dashboard
             </CommandItem>
           )}
-          <CommandItem onSelect={() => go(combinedInboxTasksEnabled ? "/issues?view=mine" : "/inbox")}>
-            <Inbox className="mr-2 h-4 w-4" />
-            {combinedInboxTasksEnabled ? "My work" : "Inbox"}
-          </CommandItem>
+          {/* One "Inbox", the one the sidebar and `g i` lead to. Where the task
+              inbox is a set of views inside Tasks, those keep their own name. */}
+          {(coordinatorWorkspace || !combinedInboxTasksEnabled) && (
+            <CommandItem onSelect={() => go(inboxHref(coordinatorWorkspace))}>
+              <Inbox className="mr-2 h-4 w-4" />
+              Inbox
+              {coordinatorWorkspace && <span className="ml-auto text-xs text-muted-foreground">g i</span>}
+            </CommandItem>
+          )}
+          {combinedInboxTasksEnabled && (
+            <CommandItem onSelect={() => go("/issues?view=mine")}>
+              <ListTodo className="mr-2 h-4 w-4" />
+              My work
+            </CommandItem>
+          )}
           <CommandItem onSelect={() => go("/issues")}>
             <CircleDot className="mr-2 h-4 w-4" />
             Tasks

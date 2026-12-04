@@ -2,6 +2,7 @@ import { CoordinatorPresentation } from "./coordinator/CoordinatorPresentation";
 import { CoordinatorChatReferencesProvider } from "./coordinator/CoordinatorChatReferences";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
 import { useBrowserTimeZoneSync } from "@/hooks/useBrowserTimeZoneSync";
+import { inboxHref } from "@/lib/inbox-destination";
 import { useDesignSandbox } from "@/context/DesignSandboxContext";
 import { DesignSandboxSidebar } from "./DesignSandboxSidebar";
 import { BoardDialogs } from "./BoardDialogs";
@@ -414,7 +415,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     onToggleSidebar: toggleSidebar,
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
-    onGoToInbox: () => navigate("/inbox"),
+    onGoToInbox: () => navigate(inboxHref(coordinatorWorkspaceEnabled)),
   });
 
   // Swipe gesture to open/close sidebar on mobile

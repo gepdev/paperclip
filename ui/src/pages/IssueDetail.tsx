@@ -8,6 +8,7 @@ import { useConversationHistoryPages, type ConversationHistoryPage } from "@/hoo
 import { taskChatHashAnchor } from "@/components/task-chat/scroll-navigation";
 import { AgentChatReadProvider } from "@/hooks/useAgentChatRead";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
+import { inboxHref } from "@/lib/inbox-destination";
 import { TaskDecisionRecord } from "@/components/TaskDecisionRecord";
 import { useAccountBoundMutation } from "@/hooks/useAccountBoundMutation";
 import { bindAccount } from "@/lib/account-scope";
@@ -6659,9 +6660,11 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
         event.preventDefault();
         event.stopPropagation();
         navigate(
-          sourceBreadcrumb.href.startsWith("/inbox")
-            ? sourceBreadcrumb.href
-            : "/inbox",
+          coordinatorWorkspaceEnabled
+            ? inboxHref(true)
+            : sourceBreadcrumb.href.startsWith("/inbox")
+              ? sourceBreadcrumb.href
+              : "/inbox",
         );
         return;
       }
@@ -6689,6 +6692,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
       document.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [
+    coordinatorWorkspaceEnabled,
     fileViewerEnabled,
     navigate,
     sourceBreadcrumb.href,
