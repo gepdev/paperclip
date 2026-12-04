@@ -52,6 +52,24 @@ const mockAuthApi = vi.hoisted(() => ({
   getSession: vi.fn(),
 }));
 
+const mockHeartbeatsApi = vi.hoisted(() => ({
+  liveRunsForCompany: vi.fn(),
+  cancel: vi.fn(),
+}));
+
+const mockApprovalsApi = vi.hoisted(() => ({
+  list: vi.fn(),
+  approve: vi.fn(),
+}));
+
+const themeState = vi.hoisted(() => ({ theme: "dark", toggleTheme: vi.fn() }));
+const toastState = vi.hoisted(() => ({ pushToast: vi.fn() }));
+
+vi.mock("../context/ThemeContext", () => ({ useTheme: () => themeState }));
+vi.mock("../context/ToastContext", () => ({ useToastActions: () => toastState }));
+vi.mock("../api/heartbeats", () => ({ heartbeatsApi: mockHeartbeatsApi }));
+vi.mock("../api/approvals", () => ({ approvalsApi: mockApprovalsApi }));
+
 const combinedInboxTasksState = vi.hoisted(() => ({ enabled: false, loaded: true }));
 
 vi.mock("@/hooks/useCombinedInboxTasksEnabled", () => ({
@@ -170,6 +188,23 @@ async function waitForAssertion(assertion: () => void, attempts = 20) {
   throw lastError;
 }
 
+/** For what a query renders: the query client reports a result on a timer, past the microtasks `flush` drains. */
+async function waitForRender(assertion: () => void, attempts = 20) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      lastError = error;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  }
+  throw lastError;
+}
+
 function renderWithQueryClient(
   node: ReactNode,
   container: HTMLDivElement,
@@ -211,6 +246,17 @@ describe("CommandPalette", () => {
     mockProjectsApi.list.mockReset();
     mockInstanceSettingsApi.getExperimental.mockReset();
     mockAuthApi.getSession.mockReset();
+    mockHeartbeatsApi.liveRunsForCompany.mockReset();
+    mockHeartbeatsApi.cancel.mockReset();
+    mockApprovalsApi.list.mockReset();
+    mockApprovalsApi.approve.mockReset();
+    themeState.theme = "dark";
+    themeState.toggleTheme.mockReset();
+    toastState.pushToast.mockReset();
+    mockHeartbeatsApi.liveRunsForCompany.mockResolvedValue([]);
+    mockHeartbeatsApi.cancel.mockResolvedValue(null);
+    mockApprovalsApi.list.mockResolvedValue([]);
+    mockApprovalsApi.approve.mockResolvedValue({});
     navigateState.navigate.mockReset();
     combinedInboxTasksState.enabled = false;
     locationState.location.pathname = "/";
@@ -316,6 +362,147 @@ describe("CommandPalette", () => {
     const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
     expect(labels).toContain("My work");
     expect(labels).not.toContain("Inbox");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  function openPalette() {
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
+    });
+  }
+
+  it("stops a run in two steps: the operation, then the run", async () => {
+    mockIssuesApi.list.mockResolvedValue([{ id: "issue-1", identifier: "PAP-7", title: "Ship the report" }]);
+    mockHeartbeatsApi.liveRunsForCompany.mockResolvedValue([
+      { id: "run-1", agentId: "agent-1", agentName: "Builder", issueId: "issue-1", status: "running" },
+      { id: "run-2", agentId: "agent-2", agentName: "Scout", issueId: null, status: "running" },
+    ]);
+    const { root } = renderWithQueryClient(<CommandPalette />, container);
+
+    openPalette();
+    expect(mockHeartbeatsApi.liveRunsForCompany).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="command-stop-run"]')).toBeNull();
+
+    clickCommand("Stop a run…");
+    await waitForRender(() => {
+      expect(container.querySelectorAll('[data-testid="command-stop-run"]')).toHaveLength(2);
+    });
+    // The page shows the runs alone: no navigation or creation command sits next to a stop.
+    expect(container.textContent).not.toContain("Create new task");
+    await waitForRender(() => {
+      expect(container.textContent).toContain("PAP-7 Ship the report");
+    });
+    expect(container.textContent).toContain("No task");
+    expect(mockHeartbeatsApi.cancel).not.toHaveBeenCalled();
+
+    clickCommand("Builder");
+    await waitForRender(() => {
+      expect(mockHeartbeatsApi.cancel).toHaveBeenCalledWith("run-1");
+      expect(toastState.pushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Run stopped", body: "Builder" }));
+    });
+    expect(mockHeartbeatsApi.cancel).toHaveBeenCalledTimes(1);
+    // The palette closed with the choice.
+    expect(container.querySelector('input[aria-label="Command search"]')).toBeNull();
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("says so when a stop fails", async () => {
+    mockHeartbeatsApi.liveRunsForCompany.mockResolvedValue([
+      { id: "run-1", agentId: "agent-1", agentName: "Builder", issueId: null, status: "running" },
+    ]);
+    mockHeartbeatsApi.cancel.mockRejectedValue(new Error("Run already finished"));
+    const { root } = renderWithQueryClient(<CommandPalette />, container);
+
+    openPalette();
+    clickCommand("Stop a run…");
+    await waitForRender(() => {
+      expect(container.querySelector('[data-testid="command-stop-run"]')).not.toBeNull();
+    });
+    clickCommand("Builder");
+
+    await waitForRender(() => {
+      expect(toastState.pushToast).toHaveBeenCalledWith(expect.objectContaining({
+        title: "Could not stop the run of Builder",
+        body: "Run already finished",
+        tone: "error",
+      }));
+    });
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("approves a plain board approval in place and opens any other to review", async () => {
+    mockApprovalsApi.list.mockResolvedValue([
+      { id: "approval-1", type: "request_board_approval", status: "pending", payload: { title: "Publish the changelog", summary: "Goes to the public site" } },
+      { id: "approval-2", type: "hire_agent", status: "pending", payload: { name: "Designer" } },
+    ]);
+    const { root } = renderWithQueryClient(<CommandPalette />, container);
+
+    openPalette();
+    expect(mockApprovalsApi.list).not.toHaveBeenCalled();
+    clickCommand("Approve…");
+    await waitForRender(() => {
+      expect(container.querySelectorAll('[data-testid="command-approve"]')).toHaveLength(2);
+    });
+    expect(mockApprovalsApi.list).toHaveBeenCalledWith("company-1", "pending");
+    expect(container.textContent).toContain("Goes to the public site");
+
+    clickCommand("Hire Agent");
+    expect(navigateState.navigate).toHaveBeenCalledWith("/approvals/approval-2");
+    expect(mockApprovalsApi.approve).not.toHaveBeenCalled();
+
+    openPalette();
+    clickCommand("Approve…");
+    await waitForRender(() => {
+      expect(container.querySelectorAll('[data-testid="command-approve"]')).toHaveLength(2);
+    });
+    clickCommand("Board Approval");
+    await waitForRender(() => {
+      expect(mockApprovalsApi.approve).toHaveBeenCalledWith("approval-1");
+      expect(toastState.pushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Approved" }));
+    });
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("names what an empty operation page is empty of, and steps back on Backspace", async () => {
+    const { root } = renderWithQueryClient(<CommandPalette />, container);
+
+    openPalette();
+    clickCommand("Stop a run…");
+    await waitForRender(() => {
+      expect(container.textContent).toContain("No run is live.");
+    });
+
+    const input = container.querySelector('input[aria-label="Command search"]') as HTMLInputElement;
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+    });
+    expect(container.textContent).toContain("Create new task");
+    expect(container.textContent).not.toContain("No run is live.");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("switches the theme and names the one it switches to", async () => {
+    const { root } = renderWithQueryClient(<CommandPalette />, container);
+
+    openPalette();
+    expect(container.textContent).not.toContain("Switch to dark theme");
+    clickCommand("Switch to light theme");
+    expect(themeState.toggleTheme).toHaveBeenCalledTimes(1);
 
     act(() => {
       root.unmount();
