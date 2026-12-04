@@ -15,6 +15,7 @@ import { useAttentionNotificationPreference } from "@/hooks/useAttentionNotifica
 import { usePanel } from "@/context/PanelContext";
 import { useSidebar } from "@/context/SidebarContext";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
+import { useCoordinatorInboxKeyboard } from "./useCoordinatorInboxKeyboard";
 import { useAttentionCloseActions, useAttentionEveryoneAccess, useAttentionViewFeed, useClaimAttentionItem, useDismissAttentionReceipt } from "@/hooks/useAttentionViews";
 import { useNavigate, useSearchParams } from "@/lib/router";
 import { queryKeys } from "@/lib/queryKeys";
@@ -349,6 +350,11 @@ export function CoordinatorNeedsYou() {
     });
     void feed.refetch();
   };
+  // x archives the selected card, as the card's own menu does; the Archived view restores it.
+  const archiveCard = closeActions.close;
+  const dismissSelected = useCallback((item: AttentionItem) => { if (!archivedView) archiveCard({ item, mode: "archive" }); }, [archiveCard, archivedView]);
+  const keyboardItems = useMemo(() => groups.flatMap(([, items]) => items), [groups]);
+  const selectedKey = useCoordinatorInboxKeyboard({ items: keyboardItems, onDismiss: dismissSelected });
   const duration = typeof document === "undefined" ? 0 : parseCssTimeMs(getComputedStyle(document.documentElement).getPropertyValue("--motion-duration-base")) / 1_000;
   const renderCard = (item: AttentionItem) => {
     const issueId = item.relatedIssue?.id ?? String(item.subject.metadata?.issueId ?? "");
@@ -405,7 +411,7 @@ export function CoordinatorNeedsYou() {
       onSettled={() => setSettling(current => current.filter(entry => `${entry.sourceKind}:${entry.subject.id}` !== id))}>
     {receipt ? <Receipt item={receipt} onOpen={navigate} userLabelMap={userLabelMap} /> : <article onClickCapture={openMentionedDocument}
       className="coordinator-decision-card space-y-3"
-      data-attention-card={item.id} data-card-type={type} data-card-kind={needsYouSection(item) === "problems" ? "problem" : "decision"} data-reviewing={reviewing || undefined}>
+      data-attention-card={item.id} data-keyboard-selected={selectedKey === item.id || undefined} aria-current={selectedKey === item.id || undefined} data-card-type={type} data-card-kind={needsYouSection(item) === "problems" ? "problem" : "decision"} data-reviewing={reviewing || undefined}>
       {/* What to do (with whose card it is) on the left; who asked, when, and ⋯ on the right (Paper "A · Compact cards"). */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">

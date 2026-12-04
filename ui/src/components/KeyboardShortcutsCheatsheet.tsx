@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useCoordinatorPresentation } from "./coordinator/CoordinatorPresentation";
 
 interface ShortcutEntry {
   keys: string[];
@@ -61,6 +62,25 @@ const sections: ShortcutSection[] = [
   },
 ];
 
+/**
+ * The coordinator shell names its pages differently: its Inbox is the list of
+ * what needs the person (the "Decisions" keys), where every card is already
+ * open, and the task inbox is the "My work" views of Tasks.
+ */
+const coordinatorSections: ShortcutSection[] = sections.map((section) => {
+  if (section.title === "Inbox") return { ...section, title: "My work" };
+  if (section.title !== "Decisions") return section;
+  return {
+    title: "Inbox",
+    shortcuts: [
+      ...section.shortcuts.filter((shortcut) => shortcut.keys[0] !== "Enter" && shortcut.keys[0] !== "x"),
+      { keys: ["Enter"], label: "Answer or open selected item" },
+      { keys: ["x"], label: "Dismiss selected item" },
+      { keys: ["Esc"], label: "Back to the list from a card" },
+    ],
+  };
+});
+
 function KeyCap({ children }: { children: string }) {
   return (
     <kbd className="inline-flex h-6 min-w-6 items-center justify-center rounded border border-border bg-muted px-1.5 font-mono text-xs font-medium text-foreground shadow-(--shadow-extract-10)">
@@ -70,10 +90,11 @@ function KeyCap({ children }: { children: string }) {
 }
 
 export function KeyboardShortcutsCheatsheetContent() {
+  const coordinatorWorkspace = useCoordinatorPresentation();
   return (
     <>
       <div className="divide-y divide-border border-t border-border">
-        {sections.map((section) => (
+        {(coordinatorWorkspace ? coordinatorSections : sections).map((section) => (
           <div key={section.title} className="px-5 py-3">
             <h3 className="mb-2 text-(length:--text-micro) font-semibold uppercase tracking-wider text-muted-foreground">
               {section.title}
