@@ -78,6 +78,50 @@ describe("AgentFloor", () => {
     expect(images[0]!.getAttribute("src")).toContain("working");
   });
 
+  it("gives every agent its own icon as a badge and tells the roles apart in the legend", async () => {
+    const withRole = (id: string, name: string, role: string, icon: string | null) => ({ ...agent(id, name, "idle", 1), role, icon }) as unknown as Agent;
+    await act(async () => root.render(
+      <AgentFloor
+        agents={[withRole("q", "Tester", "qa", "bug"), withRole("e1", "Builder", "engineer", "code"), withRole("e2", "Fixer", "engineer", null)]}
+        liveRuns={[]}
+        issueTitles={new Map()}
+      />,
+    ));
+    const pads = [...container.querySelectorAll<HTMLElement>("a.agent-floor-pad")];
+    // Engineers stand together, before QA.
+    expect(pads.map((pad) => pad.getAttribute("href"))).toEqual(["/agents/e1", "/agents/e2", "/agents/q"]);
+    // One badge per pad, in the pads' order: the agent's icon, or the default robot. Nothing reads it out.
+    const badges = [...container.querySelectorAll<HTMLElement>(".agent-floor-badge")];
+    expect(badges.map((badge) => [badge.getAttribute("aria-hidden"), badge.querySelector("svg")?.getAttribute("class")?.match(/lucide-[\w-]+/)?.[0]]))
+      .toEqual([["true", "lucide-code"], ["true", "lucide-bot"], ["true", "lucide-bug"]]);
+    const legend = container.querySelector<HTMLElement>('[role="group"][aria-label="Roles on the floor"]')!;
+    const entries = [...legend.querySelectorAll("button")];
+    expect(entries.map((entry) => [entry.textContent, entry.getAttribute("aria-label")])).toEqual([
+      ["Engineer2", "Engineer: 2 agents. Shows them on the floor"],
+      ["QA1", "QA: 1 agent. Shows them on the floor"],
+    ]);
+    const dim = () => [pads.map((pad) => pad.dataset.dim), badges.map((badge) => badge.dataset.dim)];
+    expect(dim()).toEqual([[undefined, undefined, undefined], [undefined, undefined, undefined]]);
+    // The keyboard on a role: the agents of the other roles step back, their badges with them.
+    await act(async () => entries[1]!.focus());
+    expect(dim()).toEqual([["true", "true", undefined], ["true", "true", undefined]]);
+    await act(async () => entries[1]!.blur());
+    expect(dim()).toEqual([[undefined, undefined, undefined], [undefined, undefined, undefined]]);
+  });
+
+  it("says an agent's role and model in its tooltip and shows no role legend for a single role", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const builder = { ...agent("e1", "Builder", "idle", 1), role: "engineer", title: "Backend", adapterConfig: { model: "claude-sonnet-5-5" } } as unknown as Agent;
+    await act(async () => root.render(<AgentFloor agents={[builder]} liveRuns={[]} issueTitles={new Map()} />));
+    expect(container.querySelector('[aria-label="Roles on the floor"]')).toBeNull();
+    expect(container.querySelectorAll(".agent-floor-badge")).toHaveLength(1);
+    await act(async () => container.querySelector<HTMLElement>("a.agent-floor-pad")!.focus());
+    const tooltip = document.querySelector('[data-slot="tooltip-content"]');
+    expect(tooltip?.textContent).toContain("Builder");
+    expect(tooltip?.textContent).toContain("Backend");
+    expect(tooltip?.textContent).toContain("Engineer · claude-sonnet-5-5");
+  });
+
   it("hovers over a grid that continues the floor's cells and is not read out", async () => {
     await act(async () => root.render(
       <AgentFloor agents={[agent("a", "Builder", "idle", 1), agent("b", "Reviewer", "idle", 1)]} liveRuns={[]} issueTitles={new Map()} />,

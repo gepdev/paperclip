@@ -6258,6 +6258,46 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   line-height: calc(var(--spacing) * 4);
   pointer-events: none;
 }
+/* What an agent is for: its own icon in a round chip at its character's
+   shoulder, on every pad. Flat over the scene, like the names. It steps back
+   with its pad. */
+.agent-floor-badge {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: calc(var(--spacing) * 5.5);
+  height: calc(var(--spacing) * 5.5);
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--foreground);
+  pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+}
+.agent-floor-badge svg {
+  width: calc(var(--spacing) * 4);
+  height: calc(var(--spacing) * 4);
+}
+.agent-floor-badge[data-dim="true"] { opacity: 0.3; }
+/* A role in the floor's legend: the pointer or the keyboard on it makes the
+   agents of the other roles step back. */
+.agent-floor-role {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--border);
+  padding: 0 calc(var(--spacing) * 1.5);
+  line-height: calc(var(--spacing) * 4);
+  cursor: default;
+}
+.agent-floor-role:is(:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
 /* A task on its way: a token that travels from one character to the other, or
    to its project's tower in the project's colour, flat over the scene.
    AgentFloor.tsx removes it after the same 1.2s. */

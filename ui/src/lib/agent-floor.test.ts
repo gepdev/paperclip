@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  agentFloorCells, agentFloorGrid, agentFloorState, layoutAgentFloor, projectAgentFloorPoint, agentFloorChanges, agentFloorPose,
+  agentFloorCells, agentFloorGrid, agentFloorRoles, agentFloorState, layoutAgentFloor, projectAgentFloorPoint, agentFloorChanges, agentFloorPose,
   agentFloorCellCentre, agentFloorConduit, agentFloorProjectTeams, agentFloorTowerCentre, layoutAgentFloorTowers,
 } from "./agent-floor";
 
@@ -50,6 +50,22 @@ describe("agent floor", () => {
     expect(pads[1]).toMatchObject({ col: 0, row: 1 });
     expect(pads[2]).toMatchObject({ col: 1, row: 2, liveIssueId: null });
     expect(new Set(pads.map((pad) => `${pad.col}:${pad.row}`)).size).toBe(8);
+  });
+
+  it("stands the agents of one role together within a state, by spend, in the order of the role list", () => {
+    const withRole = (id: string, status: string, role: string | null, spentMonthlyCents: number) => ({ ...agent(id, status, spentMonthlyCents), role });
+    const { pads } = layoutAgentFloor(
+      [withRole("qa-low", "idle", "qa", 10), withRole("eng-low", "idle", "engineer", 5), withRole("qa-high", "idle", "qa", 900),
+        withRole("custom", "idle", "wizard", 9999), withRole("none", "idle", null, 9999), withRole("eng-high", "idle", "engineer", 50),
+        withRole("ceo", "idle", "ceo", 1), withRole("qa-live", "idle", "qa", 1), withRole("eng-paused", "paused", "engineer", 1)],
+      [{ agentId: "qa-live", issueId: "issue-1" }],
+    );
+    // The state still comes first: a running QA agent stands in front of every idle engineer.
+    expect(pads.map((pad) => pad.agent.id)).toEqual(["qa-live", "eng-paused", "ceo", "eng-high", "eng-low", "qa-high", "qa-low", "none", "custom"]);
+    expect(agentFloorRoles(pads)).toEqual([
+      { role: "ceo", count: 1 }, { role: "engineer", count: 3 }, { role: "qa", count: 3 }, { role: "wizard", count: 1 },
+    ]);
+    expect(agentFloorRoles([])).toEqual([]);
   });
 
   it("scales pad height by the square root of spend against the largest spender", () => {

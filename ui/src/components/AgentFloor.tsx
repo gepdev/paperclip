@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Agent, CharacterState, Issue, Project } from "@paperclipai/shared";
+import { AGENT_ROLE_LABELS, type Agent, type CharacterState, type Issue, type Project } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import {
   agentFloorConduit,
   agentFloorPose,
   agentFloorProjectTeams,
+  agentFloorRoles,
   agentFloorTowerCentre,
   layoutAgentFloor,
   layoutAgentFloorTowers,
@@ -26,6 +27,7 @@ import {
 import { UNBLOCK_STEP_MS } from "../hooks/useUnblockCascade";
 import { rankActiveProjects, type ActiveProjectRow } from "../lib/dashboard-active-projects";
 import { queryKeys } from "../lib/queryKeys";
+import { getAgentIcon } from "../lib/agent-icons";
 import { agentStatusVar } from "../lib/status-colors";
 import { agentUrl, formatCents, projectUrl } from "../lib/utils";
 import { AgentRunCard } from "./ActiveAgentsPanel";
@@ -45,6 +47,10 @@ const AVATAR = 48;
 const TILT = (TILT_DEGREES * Math.PI) / 180;
 // The character stands a little toward the viewer from the pad's centre (see .agent-floor-figure).
 const FIGURE_ANCHOR = 0.42;
+// An agent's own icon is a badge at its character's shoulder (see .agent-floor-badge): from the foot,
+// this far aside and up. At the foot it would lie over the head of the agent that stands in front.
+const BADGE_ASIDE = 20;
+const BADGE_RISE = 38;
 // The projects stand in a lane behind the agents, along the two back edges.
 const LANE = 64;
 const TOWER = 40;
@@ -111,6 +117,14 @@ function padLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: P
   return parts.join(", ");
 }
 
+const roleLabel = (role: string) => (AGENT_ROLE_LABELS as Record<string, string>)[role] ?? role;
+
+/** The model an agent is set to run on, when its adapter names one. */
+function agentModel(agent: Pick<Agent, "adapterConfig">): string | null {
+  const model = agent.adapterConfig?.model;
+  return typeof model === "string" && model.trim() ? model.trim() : null;
+}
+
 /** "2 agents": the count with its noun. */
 const agentCount = (count: number) => `${count} agent${count === 1 ? "" : "s"}`;
 
@@ -160,7 +174,7 @@ function FloorPad({ pad, pose, issueTitle, project, dim, wakeDelay, onPeek, onAt
   issueTitle: string | undefined;
   /** The project of the task the agent is running. */
   project?: Project;
-  /** Stepped back while the floor shows another project's team. */
+  /** Stepped back while the floor shows another project's team or another role. */
   dim?: boolean;
   /** Opens the agent's live transcript; absent when it has no run to show. */
   onPeek?: () => void;
@@ -175,6 +189,8 @@ function FloorPad({ pad, pose, issueTitle, project, dim, wakeDelay, onPeek, onAt
     ...(wakeDelay !== undefined ? { "--wake-delay": `${wakeDelay}ms` } : {}),
   } as CSSProperties;
   const waking = wakeDelay !== undefined;
+  // What tells it apart from the others: its role and the model it runs on.
+  const identity = [agent.role ? roleLabel(agent.role) : null, agentModel(agent)].filter(Boolean).join(" · ");
   const shared = {
     className: "agent-floor-pad",
     "data-state": state,
@@ -211,6 +227,7 @@ function FloorPad({ pad, pose, issueTitle, project, dim, wakeDelay, onPeek, onAt
         <div className="space-y-0.5 text-left">
           <div className="font-semibold">{agent.name}</div>
           {agent.title ? <div className="opacity-70">{agent.title}</div> : null}
+          {identity ? <div className="opacity-70">{identity}</div> : null}
           <div className="flex items-center gap-1.5">
             <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: `var(${agentStatusVar[state]})` }} />
             {stateLabel[state]}
@@ -305,7 +322,9 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
  * the project it works on. A task that passes from one agent to another
  * travels between their pads, a finished run sends its task to the project's
  * tower, and a running agent opens its live transcript. An agent whose blocked
- * task was just freed looks up. The floor is a slab that hovers over a grid
+ * task was just freed looks up. Every agent carries its own icon as a badge,
+ * the agents of one role stand together, and a role in the legend makes the
+ * other roles step back. The floor is a slab that hovers over a grid
  * with lights running along its lines: decoration, read by nobody. Built from
  * CSS 3D transforms on plain elements, so every pad and tower stays a control
  * the keyboard can reach.
@@ -343,6 +362,8 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
   const [peekRunId, setPeekRunId] = useState<string | null>(null);
   // The project the pointer or the keyboard is on: a tower shows its whole team, a pad only its own line.
   const [focus, setFocus] = useState<{ projectId: string; team: boolean } | null>(null);
+  // The role the pointer or the keyboard is on in the legend.
+  const [roleFocus, setRoleFocus] = useState<string | null>(null);
   const previousRuns = useRef<readonly FloorRun[] | null>(null);
   const projectByIssueRef = useRef(projectByIssue);
   projectByIssueRef.current = projectByIssue;
@@ -468,6 +489,10 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
     ));
   };
   const projectOf = (pad: AgentFloorPad) => (pad.state === "running" && pad.liveIssueId ? projectByIssue.get(pad.liveIssueId) : undefined);
+  const roles = agentFloorRoles(layout.pads);
+  /** Stepped back: outside the team of the tower in focus, or of another role than the one in focus. */
+  const dimmed = (pad: AgentFloorPad) =>
+    (!!focus?.team && !teams.get(focus.projectId)?.has(pad.agent.id)) || (roleFocus !== null && pad.agent.role !== roleFocus);
   const focusOf = (projectId: string) => (focus ? (focus.projectId === projectId ? "on" : "off") : undefined);
   const conduits = layout.pads.flatMap((pad) => {
     const project = projectOf(pad);
@@ -563,7 +588,7 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
                     wakeDelay={wakeStep !== undefined ? wakeStep * UNBLOCK_STEP_MS : undefined}
                     issueTitle={pad.liveIssueId ? issueTitles.get(pad.liveIssueId) : undefined}
                     project={project}
-                    dim={!!focus?.team && !teams.get(focus.projectId)?.has(pad.agent.id)}
+                    dim={dimmed(pad)}
                     onPeek={companyId && pad.liveRunId && isLiveRun(liveRuns?.find((run) => run.id === pad.liveRunId))
                       ? () => setPeekRunId(pad.liveRunId)
                       : undefined}
@@ -572,6 +597,22 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
                 );
               })}
             </div>
+            {/* Each agent's own icon at its character's shoulder, flat over the scene like the names. */}
+            {layout.pads.map((pad) => {
+              const point = figurePoint(pad);
+              const Icon = getAgentIcon(pad.agent.icon);
+              return (
+                <span
+                  key={pad.agent.id}
+                  className="agent-floor-badge"
+                  data-dim={dimmed(pad) ? "true" : undefined}
+                  style={{ left: point.left + BADGE_ASIDE, top: point.top - BADGE_RISE }}
+                  aria-hidden="true"
+                >
+                  <Icon />
+                </span>
+              );
+            })}
             {/* Each project named beside its tower, flat over the scene like the agents' names. */}
             {builtTowers.map(({ tower, top }) => {
               const { project } = tower.row;
@@ -651,6 +692,24 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
         <span>Pad height: spend this month (square-root scale)</span>
         {towers.length ? <span>Towers: projects in progress, solid up to the share of tasks done</span> : null}
       </div>
+      {/* The roles on the floor: one makes the agents of the others step back. */}
+      {roles.length > 1 ? (
+        <div role="group" aria-label="Roles on the floor" className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-(length:--text-nano) text-muted-foreground">
+          <span className="mr-1">Badge: the agent's icon. Roles:</span>
+          {roles.map(({ role, count }) => (
+            <button
+              key={role}
+              type="button"
+              className="agent-floor-role"
+              aria-label={`${roleLabel(role)}: ${agentCount(count)}. Shows them on the floor`}
+              {...attention((on) => setRoleFocus(on ? role : null))}
+            >
+              {roleLabel(role)}
+              <span className="tabular-nums opacity-70">{count}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       </Card>
     </div>
   );
