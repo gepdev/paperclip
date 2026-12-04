@@ -12,6 +12,7 @@ import { dashboardApi } from "../api/dashboard";
 import { activityApi } from "../api/activity";
 import { accessApi } from "../api/access";
 import { issuesApi } from "../api/issues";
+import { attentionApi } from "../api/attention";
 import { agentsApi } from "../api/agents";
 import { projectsApi } from "../api/projects";
 import { buildCompanyUserProfileMap } from "../lib/company-members";
@@ -35,6 +36,9 @@ import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRa
 import { AgentFloor } from "../components/AgentFloor";
 import { ActiveProjectsPanel } from "../components/ActiveProjectsPanel";
 import { UnblockCascadePanel } from "../components/UnblockCascadePanel";
+import { DashboardStateBoard } from "../components/DashboardStateBoard";
+import { buildDashboardStateGroups } from "../lib/dashboard-states";
+import { coordinatorAttentionSummaryQueryKey } from "../lib/coordinator-attention";
 import { heartbeatsApi } from "../api/heartbeats";
 import { PageSkeleton } from "../components/PageSkeleton";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
@@ -223,6 +227,13 @@ export function Dashboard() {
   );
   // One read for the blocked-work map and for the floor, which shows the same release.
   const unblockCascade = useUnblockCascade(selectedCompanyId);
+  // The count behind the Inbox badge, under the key the sidebar reads it with:
+  // in the coordinator shell this is no second request.
+  const { data: attentionSummary } = useQuery({
+    queryKey: coordinatorAttentionSummaryQueryKey(selectedCompanyId!),
+    queryFn: () => attentionApi.summary(selectedCompanyId!),
+    enabled: !!selectedCompanyId,
+  });
 
   const { data: companyMembers } = useQuery({
     queryKey: queryKeys.access.companyUserDirectory(selectedCompanyId!),
@@ -312,6 +323,17 @@ export function Dashboard() {
     for (const i of issues ?? []) map.set(`issue:${i.id}`, i.title);
     return map;
   }, [issues]);
+
+  const stateGroups = useMemo(
+    () => buildDashboardStateGroups({
+      issues: issues ?? [],
+      liveRuns: liveRuns ?? [],
+      agents: agentMap,
+      attention: attentionSummary,
+      blockedCount: data?.tasks.blocked,
+    }),
+    [issues, liveRuns, agentMap, attentionSummary, data?.tasks.blocked],
+  );
 
   const issueTitles = useMemo(() => new Map((issues ?? []).map((issue) => [issue.id, issue.title])), [issues]);
   const tasksCreatedInWindow = useMemo(() => {
@@ -439,6 +461,21 @@ export function Dashboard() {
             </div>
           ) : null}
 
+          <DashboardStateBoard groups={stateGroups} loading={issues === undefined} />
+
+          <SmokeLabDashboardCard companyId={selectedCompanyId!} />
+
+          <div className="grid gap-4 xl:grid-cols-5">
+            <div className="min-w-0 xl:col-span-3">
+              <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} companyId={selectedCompanyId} projects={projects} issues={issues} wakingAgents={unblockCascade.wakingAgents} />
+            </div>
+            <div className="min-w-0 xl:col-span-2">
+              <ActiveProjectsPanel projects={projects} issues={issues} liveIssueIds={liveIssueIds} />
+            </div>
+          </div>
+
+          <UnblockCascadePanel cascade={unblockCascade} blockedCount={data.tasks.blocked} />
+
           <div className={cn("grid grid-cols-2 xl:grid-cols-4", designSandbox ? "gap-4" : "gap-1 sm:gap-2")}>
             <MetricCard
               appearance={designSandbox ? "card" : "plain"}
@@ -496,19 +533,6 @@ export function Dashboard() {
               }
             />
           </div>
-
-          <SmokeLabDashboardCard companyId={selectedCompanyId!} />
-
-          <div className="grid gap-4 xl:grid-cols-5">
-            <div className="min-w-0 xl:col-span-3">
-              <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} companyId={selectedCompanyId} projects={projects} issues={issues} wakingAgents={unblockCascade.wakingAgents} />
-            </div>
-            <div className="min-w-0 xl:col-span-2">
-              <ActiveProjectsPanel projects={projects} issues={issues} liveIssueIds={liveIssueIds} />
-            </div>
-          </div>
-
-          <UnblockCascadePanel cascade={unblockCascade} blockedCount={data.tasks.blocked} />
 
           <div className={cn("grid grid-cols-2 gap-4", SHOW_TASK_PRIORITY_UI ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
             <ChartCard title="Run Activity" subtitle="Last 14 days" value={`${runSummary.total} run${runSummary.total === 1 ? "" : "s"}`}>
