@@ -1,4 +1,4 @@
-import type { Agent, CharacterState } from "@paperclipai/shared";
+import { AGENT_ROLES, type Agent, type CharacterState } from "@paperclipai/shared";
 
 /** What a pad on the agent floor shows, most urgent first. */
 export const AGENT_FLOOR_STATES = ["running", "error", "paused", "idle"] as const;
@@ -33,7 +33,24 @@ export interface AgentFloorLayout {
   rows: number;
 }
 
-type FloorAgent = Pick<Agent, "id" | "name" | "status" | "spentMonthlyCents">;
+type FloorAgent = Pick<Agent, "id" | "name" | "status" | "spentMonthlyCents"> & { role?: string | null };
+
+/** A role's place among the roles: the order of the role list, a role outside it last. */
+function agentFloorRoleRank(role: string | null | undefined): number {
+  const rank = (AGENT_ROLES as readonly string[]).indexOf(role ?? "");
+  return rank < 0 ? AGENT_ROLES.length : rank;
+}
+
+/** The roles of the agents on the floor with how many agents each has, in the order of the role list. */
+export function agentFloorRoles(pads: readonly { agent: { role?: string | null } }[]): { role: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const pad of pads) {
+    if (pad.agent.role) counts.set(pad.agent.role, (counts.get(pad.agent.role) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([role, count]) => ({ role, count }))
+    .sort((a, b) => agentFloorRoleRank(a.role) - agentFloorRoleRank(b.role) || a.role.localeCompare(b.role));
+}
 
 export function agentFloorState(agent: Pick<Agent, "status">, live: boolean): AgentFloorState {
   if (live || agent.status === "running") return "running";
@@ -103,9 +120,9 @@ export function agentFloorCells(cols: number, rows: number): { col: number; row:
 
 /**
  * Places every agent that can still work on the floor: running agents first,
- * then errors, paused and idle, each group by spend. Cells fill from the
- * corner nearest the viewer, so the agents that matter now are never hidden
- * behind others.
+ * then errors, paused and idle. Within each of these the agents of one role
+ * stand next to each other, by spend. Cells fill from the corner nearest the
+ * viewer, so the agents that matter now are never hidden behind others.
  */
 export function layoutAgentFloor<A extends FloorAgent>(
   agents: readonly A[],
@@ -125,6 +142,8 @@ export function layoutAgentFloor<A extends FloorAgent>(
     .map((agent) => ({ agent, state: agentFloorState(agent, liveIssueByAgent.has(agent.id)) }))
     .sort((a, b) =>
       AGENT_FLOOR_STATES.indexOf(a.state) - AGENT_FLOOR_STATES.indexOf(b.state)
+      || agentFloorRoleRank(a.agent.role) - agentFloorRoleRank(b.agent.role)
+      || (a.agent.role ?? "").localeCompare(b.agent.role ?? "")
       || (b.agent.spentMonthlyCents ?? 0) - (a.agent.spentMonthlyCents ?? 0)
       || a.agent.name.localeCompare(b.agent.name));
   const { cols, rows } = agentFloorGrid(ordered.length);
