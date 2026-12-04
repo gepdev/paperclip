@@ -3,13 +3,17 @@ import { useCombinedInboxTasksEnabled } from "@/hooks/useCombinedInboxTasksEnabl
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "@/lib/router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCompany } from "../context/CompanyContext";
 import { useDialogActions } from "../context/DialogContext";
 import { useSidebar } from "../context/SidebarContext";
+import { useTheme } from "../context/ThemeContext";
+import { useToastActions } from "../context/ToastContext";
 import { issuesApi } from "../api/issues";
 import { authApi } from "../api/auth";
 import { agentsApi } from "../api/agents";
+import { approvalsApi } from "../api/approvals";
+import { heartbeatsApi, type LiveRunForIssue } from "../api/heartbeats";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
 import { inboxHref } from "../lib/inbox-destination";
@@ -36,10 +40,15 @@ import {
   SquarePen,
   FileCode2,
   ListTodo,
+  Moon,
   Plus,
   Search,
+  ShieldCheck,
+  Square,
+  Sun,
 } from "lucide-react";
 import { Identity } from "./Identity";
+import { approvalLabel } from "./ApprovalPayload";
 import { agentUrl, projectUrl } from "../lib/utils";
 import {
   SEARCH_OPERATOR_QUICK_FILTERS,
@@ -66,6 +75,22 @@ const MAX_MATCHED_PROJECTS = 5;
 /** Task cap when projects are also promoted, so Tasks can't crowd them out. */
 const TASK_LIMIT_WITH_PROJECTS = 6;
 const TASK_LIMIT = 10;
+
+/**
+ * An operation that needs a target opens its own list in the palette: the runs
+ * that can be stopped, the requests that can be approved. Choosing the
+ * operation and then its target are two deliberate steps, so neither a stop
+ * nor an approval is one stray Enter away.
+ */
+type PalettePage = "stop-run" | "approve";
+
+const PAGE_COPY: Record<PalettePage, { heading: string; placeholder: string; empty: string }> = {
+  "stop-run": { heading: "Stop a run", placeholder: "Stop which run?", empty: "No run is live." },
+  approve: { heading: "Approve", placeholder: "Approve which request?", empty: "Nothing waits for approval." },
+};
+
+/** A plain board approval asks everything in its title and summary; any other carries a payload to read first. */
+const APPROVABLE_IN_PLACE = "request_board_approval";
 
 /** True when every char of `needle` appears in `haystack` in order (fuzzy). */
 function isSubsequence(needle: string, haystack: string): boolean {
@@ -97,7 +122,11 @@ function scoreProjectMatch(name: string, description: string, q: string): number
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState<PalettePage | null>(null);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { pushToast } = useToastActions();
+  const { theme, toggleTheme } = useTheme();
   const location = useLocation();
   const { selectedCompanyId } = useCompany();
   const { openNewIssue, openNewAgent } = useDialogActions();
@@ -126,8 +155,16 @@ export function CommandPalette() {
   }, [isMobile, setSidebarOpen]);
 
   useEffect(() => {
-    if (!open) setQuery("");
+    if (!open) {
+      setQuery("");
+      setPage(null);
+    }
   }, [open]);
+
+  function openPage(next: PalettePage) {
+    setQuery("");
+    setPage(next);
+  }
 
   const { data: agents = [] } = useQuery({
     queryKey: queryKeys.agents.list(selectedCompanyId!),
@@ -176,6 +213,52 @@ export function CommandPalette() {
     queryKey: queryKeys.issues.search(selectedCompanyId!, quickSearchQuery, undefined, 10),
     queryFn: () => issuesApi.list(selectedCompanyId!, { q: quickSearchQuery, limit: 10, includeRoutineExecutions: true }),
     enabled: !!selectedCompanyId && open && quickSearchQuery.length > 0,
+  });
+
+  // Shared with the dashboard and the sidebar, and kept current by live events.
+  const liveRunsQuery = useQuery({
+    queryKey: queryKeys.liveRuns(selectedCompanyId!),
+    queryFn: () => heartbeatsApi.liveRunsForCompany(selectedCompanyId!),
+    enabled: !!selectedCompanyId && open && page === "stop-run",
+  });
+  const pendingApprovalsQuery = useQuery({
+    queryKey: queryKeys.approvals.list(selectedCompanyId!, "pending"),
+    queryFn: () => approvalsApi.list(selectedCompanyId!, "pending"),
+    enabled: !!selectedCompanyId && open && page === "approve",
+  });
+  const pageLoading = page === "stop-run" ? liveRunsQuery.isPending : page === "approve" ? pendingApprovalsQuery.isPending : false;
+
+  const stopRun = useMutation({
+    mutationFn: (run: LiveRunForIssue) => heartbeatsApi.cancel(run.id),
+    onSuccess: (_run, run) => {
+      if (selectedCompanyId) queryClient.invalidateQueries({ queryKey: queryKeys.liveRuns(selectedCompanyId) });
+      pushToast({ title: "Run stopped", body: run.agentName, tone: "success" });
+    },
+    onError: (error, run) => {
+      pushToast({
+        title: `Could not stop the run of ${run.agentName}`,
+        body: error instanceof Error ? error.message : "Please try again.",
+        tone: "error",
+      });
+    },
+  });
+  const approve = useMutation({
+    mutationFn: (approvalId: string) => approvalsApi.approve(approvalId),
+    onSuccess: (_approval, approvalId) => {
+      if (selectedCompanyId) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.attention(selectedCompanyId) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId) });
+      }
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.detail(approvalId) });
+      pushToast({ title: "Approved", tone: "success" });
+    },
+    onError: (error) => {
+      pushToast({
+        title: "Could not record the approval",
+        body: error instanceof Error ? error.message : "Please try again.",
+        tone: "error",
+      });
+    },
   });
 
   function go(path: string) {
@@ -230,16 +313,28 @@ export function CommandPalette() {
         if (v && isMobile) setSidebarOpen(false);
       }}>
       <CommandInput
-        placeholder="Search tasks, agents, projects..."
+        placeholder={page ? PAGE_COPY[page].placeholder : "Search tasks, agents, projects..."}
         value={query}
         onValueChange={setQuery}
         onKeyDown={(event) => {
+          if (page) {
+            // Backspace on an empty field steps back to the full palette.
+            if (event.key === "Backspace" && query.length === 0) {
+              event.preventDefault();
+              setPage(null);
+            }
+            return;
+          }
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             goFullSearch();
             return;
           }
           if (event.key === "Enter" && showEmptyHint) {
+            // No task or project matches, so Enter opens the full search,
+            // unless the person has moved to a command ("stop a run", "costs").
+            const selected = event.currentTarget.closest("[cmdk-root]")?.querySelector('[cmdk-item][aria-selected="true"]');
+            if (selected && selected.getAttribute("data-testid") !== "command-search-all") return;
             event.preventDefault();
             goFullSearch();
           }
@@ -247,7 +342,9 @@ export function CommandPalette() {
       />
       <CommandList>
         <CommandEmpty>
-          {showSearchAll ? (
+          {page ? (
+            pageLoading ? "Loading…" : PAGE_COPY[page].empty
+          ) : showSearchAll ? (
             <span>
               No quick task matches. Press{" "}
               <kbd className="rounded border border-border bg-muted px-1 py-0.5 text-(length:--text-nano)">↵</kbd>{" "}
@@ -258,6 +355,65 @@ export function CommandPalette() {
           )}
         </CommandEmpty>
 
+        {page === "stop-run" && (
+          <CommandGroup heading={PAGE_COPY[page].heading}>
+            {(liveRunsQuery.data ?? []).map((run) => {
+              const issue = run.issueId ? issues.find((candidate) => candidate.id === run.issueId) : undefined;
+              const task = issue ? `${issue.identifier ?? ""} ${issue.title}`.trim() : null;
+              return (
+                <CommandItem
+                  key={run.id}
+                  value={`${run.agentName} ${task ?? ""} ${run.id}`}
+                  onSelect={() => {
+                    setOpen(false);
+                    stopRun.mutate(run);
+                  }}
+                  data-testid="command-stop-run"
+                >
+                  <Square className="mr-2 h-4 w-4 shrink-0" />
+                  <span className="shrink-0">{run.agentName}</span>
+                  <span className="ml-2 min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                    {task ?? (run.issueId ? "On a task" : "No task")}
+                  </span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
+
+        {page === "approve" && (
+          <CommandGroup heading={PAGE_COPY[page].heading}>
+            {(pendingApprovalsQuery.data ?? []).map((approval) => {
+              const inPlace = approval.type === APPROVABLE_IN_PLACE;
+              const label = approvalLabel(approval.type, approval.payload);
+              const summary = typeof approval.payload?.summary === "string" ? approval.payload.summary : null;
+              return (
+                <CommandItem
+                  key={approval.id}
+                  value={`${label} ${summary ?? ""} ${approval.id}`}
+                  onSelect={() => {
+                    if (!inPlace) {
+                      go(`/approvals/${approval.id}`);
+                      return;
+                    }
+                    setOpen(false);
+                    approve.mutate(approval.id);
+                  }}
+                  data-testid="command-approve"
+                >
+                  <ShieldCheck className="mr-2 h-4 w-4 shrink-0" />
+                  <span className="min-w-0 truncate">{label}</span>
+                  {summary ? (
+                    <span className="ml-2 hidden min-w-0 flex-1 truncate text-xs text-muted-foreground sm:inline">{summary}</span>
+                  ) : null}
+                  <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">{inPlace ? "approve" : "open to review"}</span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
+
+        {!page && <>
         {showSearchAll ? (
           <CommandGroup heading="Search">
             <CommandItem
@@ -355,6 +511,23 @@ export function CommandPalette() {
           <CommandItem onSelect={() => go("/projects")}>
             <Plus className="mr-2 h-4 w-4" />
             Create new project
+          </CommandItem>
+          <CommandItem onSelect={() => openPage("stop-run")}>
+            <Square className="mr-2 h-4 w-4" />
+            Stop a run…
+          </CommandItem>
+          <CommandItem onSelect={() => openPage("approve")}>
+            <ShieldCheck className="mr-2 h-4 w-4" />
+            Approve…
+          </CommandItem>
+          <CommandItem
+            onSelect={() => {
+              setOpen(false);
+              toggleTheme();
+            }}
+          >
+            {theme === "dark" ? <Sun className="mr-2 h-4 w-4" /> : <Moon className="mr-2 h-4 w-4" />}
+            {theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           </CommandItem>
         </CommandGroup>
 
@@ -471,6 +644,7 @@ export function CommandPalette() {
             </CommandGroup>
           </>
         )}
+        </>}
       </CommandList>
     </CommandDialog>
   );
