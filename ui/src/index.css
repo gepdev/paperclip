@@ -5266,6 +5266,9 @@ html:not(.dark) .coordinator-sidebar {
 .coordinator-task-commitment-content { position: relative; min-width: 0; }
 .coordinator-decision-motion { border-radius: var(--coordinator-card-radius, var(--radius-xl)); box-shadow: var(--coordinator-card-shadow); }
 .coordinator-decision-motion > .coordinator-task-commitment-content > :is(.coordinator-decision-card, .coordinator-decision-receipt) { border: 0; box-shadow: none; }
+/* The keyboard cursor of the Inbox (j/k): the card that Enter and x act on. */
+.coordinator-needs-you [data-attention-card] { scroll-margin-block: calc(var(--spacing) * 6); }
+.coordinator-needs-you [data-attention-card][data-keyboard-selected] { border-radius: var(--coordinator-card-radius, var(--radius-xl)); outline: 2px solid var(--ring); outline-offset: 2px; }
 .coordinator-task-commitment[data-motion="arrive"] { animation: coordinator-task-arrive var(--coordinator-task-arrive-duration) var(--coordinator-task-ease) both; }
 .coordinator-task-light { display: none; position: absolute; inset: 1px; border-radius: inherit; overflow: hidden; pointer-events: none; }
 .coordinator-task-commitment[data-motion="gather"] > .coordinator-task-light { display: block; background: radial-gradient(ellipse at 25% 20%, color-mix(in oklab, var(--foreground) 8%, transparent), transparent 75%); animation: coordinator-task-gather var(--coordinator-task-light-duration) var(--coordinator-task-ease) both; }

@@ -1,11 +1,12 @@
 import { useQueryView } from "@/components/QueryView";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Bell, BellOff, History } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import type { Agent, AttentionItem, DecisionHistoryItem } from "@paperclipai/shared";
 import { attentionApi } from "@/api/attention";
+import { inboxDismissalsApi } from "@/api/inboxDismissals";
 import { agentsApi } from "@/api/agents";
 import { projectsApi } from "@/api/projects";
 import { useCompany } from "@/context/CompanyContext";
@@ -13,6 +14,7 @@ import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useAttentionNotificationPreference } from "@/hooks/useAttentionNotifications";
 import { usePanel } from "@/context/PanelContext";
 import { useSidebar } from "@/context/SidebarContext";
+import { useToastActions } from "@/context/ToastContext";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
 import { useNavigate, useSearchParams } from "@/lib/router";
 import { queryKeys } from "@/lib/queryKeys";
@@ -35,6 +37,8 @@ import { parseCssTimeMs } from "@/components/task-chat/motion-tokens";
 import { readIssueReviewPolicyMetadata } from "@/lib/review-policy";
 import { CoordinatorDecisionReceipt as Receipt } from "./CoordinatorDecisionReceipt";
 import { CoordinatorTaskMotion } from "./CoordinatorTaskCommitment";
+import { CoordinatorDismissedItems, invalidateDismissalReads } from "./CoordinatorDismissedItems";
+import { attentionCardKey, useCoordinatorInboxKeyboard } from "./useCoordinatorInboxKeyboard";
 
 type Group = "none" | "task" | "agent" | "project";
 
@@ -217,6 +221,34 @@ export function CoordinatorNeedsYou() {
     });
     void feed.refetch();
   };
+  const queryClient = useQueryClient();
+  const { pushToast } = useToastActions();
+  const hide = (id: string, hidden: boolean) => setSavedIds(current => { const next = new Set(current); if (hidden) next.add(id); else next.delete(id); return next; });
+  // A dismissed card leaves at once. It is held hidden only until the feed has
+  // answered without it, because a dismissal ends when something new happens
+  // on the item, and the card must be free to come back then.
+  const dismissal = useMutation({
+    mutationFn: async ({ item, undo }: { item: AttentionItem; undo: boolean }) => {
+      if (undo) await inboxDismissalsApi.restore(selectedCompanyId!, item.dismissalKey);
+      else await inboxDismissalsApi.dismiss(selectedCompanyId!, item.dismissalKey);
+    },
+    onMutate: ({ item, undo }) => { if (!undo) hide(attentionCardKey(item), true); },
+    onError: (error, { item, undo }) => {
+      hide(attentionCardKey(item), false);
+      pushToast({ title: undo ? "Could not restore the item" : "Could not dismiss the item", body: error instanceof Error ? error.message : "Please try again.", tone: "error" });
+    },
+    onSuccess: async (_result, { item, undo }) => {
+      await invalidateDismissalReads(queryClient, selectedCompanyId!);
+      hide(attentionCardKey(item), false);
+      if (undo) return;
+      pushToast({ id: `attention-dismiss-${item.id}`, dedupeKey: `attention-dismiss-${item.dismissalKey}`, title: "Dismissed", body: item.subject.title ?? undefined, tone: "info", ttlMs: 8000,
+        action: { label: "Undo", onClick: () => dismissal.mutate({ item, undo: true }) } });
+    },
+  });
+  const dismissItem = dismissal.mutate;
+  const dismissSelected = useCallback((item: AttentionItem) => dismissItem({ item, undo: false }), [dismissItem]);
+  const keyboardItems = useMemo(() => groups.flatMap(([, items]) => items), [groups]);
+  const selectedKey = useCoordinatorInboxKeyboard({ items: keyboardItems, onDismiss: dismissSelected });
   const duration = typeof document === "undefined" ? 0 : parseCssTimeMs(getComputedStyle(document.documentElement).getPropertyValue("--motion-duration-base")) / 1_000;
   if (!selectedCompanyId) return <p className="text-sm text-muted-foreground">Choose a company to see its decisions.</p>;
   return <LayoutGroup id="coordinator-decisions"><section className="coordinator-needs-you mx-auto w-full max-w-4xl space-y-6" aria-label="Inbox">
@@ -250,7 +282,7 @@ export function CoordinatorNeedsYou() {
       const id = `${item.sourceKind}:${item.subject.id}`;
       const receipt = settlingIds.has(id) ? recentItems.find(entry => entry.id === id) : undefined;
       const phase = !receipt ? "pending" : ["cancelled", "expired"].includes(receipt.outcome) ? "closed" : "resolved";
-      return <motion.div data-attention-card={id} id={item.sourceKind === "decision" ? `coordinator-decision-${item.subject.id}` : undefined} tabIndex={item.sourceKind === "decision" ? -1 : undefined} layout={reducedMotion ? false : "position"} layoutId={reducedMotion ? undefined : id} transition={{ duration }} key={id}>
+      return <motion.div data-attention-card={id} data-keyboard-selected={selectedKey === id || undefined} aria-current={selectedKey === id || undefined} id={item.sourceKind === "decision" ? `coordinator-decision-${item.subject.id}` : undefined} tabIndex={item.sourceKind === "decision" ? -1 : undefined} layout={reducedMotion ? false : "position"} layoutId={reducedMotion ? undefined : id} transition={{ duration }} key={id}>
       <CoordinatorTaskMotion eventId={`decision:${selectedCompanyId}:${userId}:${id}`} phase={phase} createdAt={item.activityAt} className="coordinator-decision-motion"
         onSettled={() => setSettling(current => current.filter(entry => `${entry.sourceKind}:${entry.subject.id}` !== id))}>
       {receipt ? <Receipt item={receipt} onOpen={navigate} /> : <article className="coordinator-decision-card space-y-4 rounded-xl border border-border bg-card p-6">
@@ -277,5 +309,6 @@ export function CoordinatorNeedsYou() {
     {filtered.length > renderLimit ? <Button variant="outline" onClick={() => setRenderLimit((value) => value + 40)}>Show more decisions</Button> : null}
     {!feedWaiting && visibleRecentItems.length ? <section className="space-y-3" aria-label="Recent Decisions"><h2 className="text-sm font-medium text-muted-foreground">Recent Decisions</h2>{recentGroups.map(([label, items]) => <div key={label} className="space-y-3">{label ? <h3 className="text-sm font-medium text-muted-foreground">{label}</h3> : null}{items.map((item) => <motion.div layout={!reducedMotion} layoutId={reducedMotion ? undefined : item.id} transition={{ duration }} key={item.id}><Receipt item={item} onOpen={navigate} /></motion.div>)}</div>)}</section> : null}
     {(recentView.kind === "error") ? <p role="alert" className="text-sm text-muted-foreground">Recent decisions could not be loaded. <button className="underline" onClick={() => void recent.refetch()}>Retry</button></p> : null}
+    <CoordinatorDismissedItems companyId={selectedCompanyId} />
   </section></LayoutGroup>;
 }
