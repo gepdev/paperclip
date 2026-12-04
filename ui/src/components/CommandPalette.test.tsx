@@ -379,6 +379,8 @@ describe("CommandPalette", () => {
     mockHeartbeatsApi.liveRunsForCompany.mockResolvedValue([
       { id: "run-1", agentId: "agent-1", agentName: "Builder", issueId: "issue-1", status: "running" },
       { id: "run-2", agentId: "agent-2", agentName: "Scout", issueId: null, status: "running" },
+      // The server refuses a stop of a run it lists redacted, so the page leaves it out.
+      { id: "run-3", agentId: "agent-3", agentName: "Hidden", status: "running", redacted: true },
     ]);
     const { root } = renderWithQueryClient(<CommandPalette />, container);
 
