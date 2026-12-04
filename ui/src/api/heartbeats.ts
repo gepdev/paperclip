@@ -58,6 +58,8 @@ export interface ActiveRunForIssue {
 
 export interface LiveRunForIssue {
   execution?: HeartbeatRun["execution"];
+  /** The company list gives such a run without its task; the server answers "not found" to a read or a stop of it. */
+  redacted?: boolean;
   id: string;
   runtimeMode?: "legacy" | "native";
   wakeupRequestId?: string | null;

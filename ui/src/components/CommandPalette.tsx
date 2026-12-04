@@ -357,7 +357,8 @@ export function CommandPalette() {
 
         {page === "stop-run" && (
           <CommandGroup heading={PAGE_COPY[page].heading}>
-            {(liveRunsQuery.data ?? []).map((run) => {
+            {/* A redacted run cannot be stopped from here: the server does not let this person reach it. */}
+            {(liveRunsQuery.data ?? []).filter((run) => !run.redacted).map((run) => {
               const issue = run.issueId ? issues.find((candidate) => candidate.id === run.issueId) : undefined;
               const task = issue ? `${issue.identifier ?? ""} ${issue.title}`.trim() : null;
               return (
