@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { CloudTrialExhaustedModal } from "@/components/CloudTrialExhaustedModal";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useCompany } from "@/context/CompanyContext";
 import { useCloudTrialStatus } from "@/hooks/useCloudTrialStatus";
 import {
   subscribeCloudTrialConnectModal,
   type CloudTrialInferenceStatusCompat,
 } from "@/lib/cloud-trial-gate";
+
+// The modal reaches the agent form and, through it, the Markdown editor. It is
+// its own import so that a board that never shows it does not load the editor at startup.
+const CloudTrialExhaustedModal = lazy(() =>
+  import("@/components/CloudTrialExhaustedModal").then((module) => ({ default: module.CloudTrialExhaustedModal })));
 
 /**
  * Global shell controller that watches the selected company's Cloud starter
@@ -72,6 +76,7 @@ export function CloudTrialGate() {
   }
 
   return (
+    <Suspense fallback={null}>
     <CloudTrialExhaustedModal
       open={shouldShowModal}
       companyId={selectedCompanyId}
@@ -93,5 +98,6 @@ export function CloudTrialGate() {
         setHoldingMigrationSuccess(true);
       }}
     />
+    </Suspense>
   );
 }
