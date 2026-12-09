@@ -14,6 +14,7 @@ import {
   readIssueUpdatedParams,
   writeIssueUpdatedParams,
   resolveIssueFilterWorkspaceId,
+  resolveShowAgentCreatedTasks,
   searchIssueFilterOptions,
   shouldIncludeIssueFilterWorkspaceOption,
 } from "./issue-filters";
@@ -101,6 +102,19 @@ describe("issue filters", () => {
     const issues = [handoff, agentTask, channelPost];
     expect(applyIssueFilters(issues, defaultIssueFilterState, null, true).map((issue) => issue.id)).toEqual(["handoff"]);
     expect(applyIssueFilters(issues, { ...defaultIssueFilterState, showAgentCreatedTasks: true }, null, true).map((issue) => issue.id)).toEqual(["handoff", "agent-scoped", "channel"]);
+  });
+
+  it("lets a list show agent-created tasks until the person has chosen", () => {
+    expect(resolveShowAgentCreatedTasks(null)).toBe(false);
+    expect(resolveShowAgentCreatedTasks({ showAgentCreatedTasks: true })).toBe(true);
+    expect(resolveShowAgentCreatedTasks(null, true)).toBe(true);
+    // Saved before the list had a default of its own: not a choice.
+    expect(resolveShowAgentCreatedTasks({ showAgentCreatedTasks: false }, true)).toBe(true);
+    expect(resolveShowAgentCreatedTasks({ showAgentCreatedTasks: false, agentCreatedTasksChosen: true }, true)).toBe(false);
+    expect(resolveShowAgentCreatedTasks({ showAgentCreatedTasks: true, agentCreatedTasksChosen: true }, true)).toBe(true);
+    // The filter counts as active when it departs from the list's default.
+    expect(countActiveIssueFilters({ ...defaultIssueFilterState, showAgentCreatedTasks: true }, true, true)).toBe(0);
+    expect(countActiveIssueFilters(defaultIssueFilterState, true, true)).toBe(1);
   });
 
   it("selects only routine executions even when automatic tasks are hidden", () => {

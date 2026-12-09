@@ -192,7 +192,8 @@ function ProjectTilePicker({
 /* ── List (issues) tab content ── */
 
 function ProjectIssuesList({ projectId, companyId }: { projectId: string; companyId: string }) {
-  const showAgentCreatedTasks = useShowAgentCreatedTasks(companyId, "paperclip:project-issues-view");
+  // A project's list shows its agents' tasks unless the person hides them.
+  const showAgentCreatedTasks = useShowAgentCreatedTasks(companyId, "paperclip:project-issues-view", true);
   const queryClient = useQueryClient();
 
   const { data: agents } = useQuery({
@@ -249,6 +250,7 @@ function ProjectIssuesList({ projectId, companyId }: { projectId: string; compan
       projectId={projectId}
       enableAgentCreatedVisibilityFilter
       toolbarPresentation="collection"
+      showAgentCreatedTasksByDefault
       viewStateKey="paperclip:project-issues-view"
       onUpdateIssue={(id, data) => updateIssue.mutate({ id, data })}
     />

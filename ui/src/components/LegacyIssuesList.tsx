@@ -46,6 +46,7 @@ import {
   issuePriorityOrder,
   normalizeIssueFilterState,
   resolveIssueFilterWorkspaceId,
+  resolveShowAgentCreatedTasks,
   shouldIncludeIssueFilterWorkspaceOption,
   issueStatusOrder,
   issueUpdatedServerBefore,
@@ -175,6 +176,8 @@ export type IssueViewState = IssueFilterState & {
   boardCardDensity: BoardCardDensity;
   boardColdLaneMode: BoardColdLaneMode;
   boardColumnPageSize: BoardColumnPageSize;
+  /** The person set `showAgentCreatedTasks` in a list that shows them by default. */
+  agentCreatedTasksChosen?: boolean;
 };
 
 const defaultViewState: IssueViewState = {
@@ -257,6 +260,11 @@ function getInitialWorkspaceViewState(
     workspaces: initialWorkspaces,
     statuses: [],
   };
+}
+
+function withAgentCreatedTasksDefault(state: IssueViewState, shownByDefault: boolean): IssueViewState {
+  const shown = resolveShowAgentCreatedTasks(state, shownByDefault);
+  return shown === state.showAgentCreatedTasks ? state : { ...state, showAgentCreatedTasks: shown };
 }
 
 function hasStoredViewState(key: string): boolean {
@@ -483,6 +491,8 @@ interface IssuesListProps {
    */
   parentIssueIdForCostSummary?: string;
   enableAgentCreatedVisibilityFilter?: boolean;
+  /** Show agent-created tasks until the person switches them off in this list. */
+  showAgentCreatedTasksByDefault?: boolean;
   hasMoreIssues?: boolean;
   isLoadingMoreIssues?: boolean;
   mutedIssueIds?: Set<string>;
@@ -705,6 +715,7 @@ export function IssuesList({
   showProgressSummary = false,
   parentIssueIdForCostSummary,
   enableAgentCreatedVisibilityFilter = false,
+  showAgentCreatedTasksByDefault = false,
   hasMoreIssues = false,
   isLoadingMoreIssues = false,
   mutedIssueIds,
@@ -767,7 +778,10 @@ export function IssuesList({
   const initialWorkspacesKey = initialWorkspaces?.join("|") ?? "";
 
   const [savedViewState, setViewState] = useState<IssueViewState>(() =>
-    getInitialWorkspaceViewState(scopedKey, initialAssignees, initialWorkspaces, defaultSortField),
+    withAgentCreatedTasksDefault(
+      getInitialWorkspaceViewState(scopedKey, initialAssignees, initialWorkspaces, defaultSortField),
+      showAgentCreatedTasksByDefault,
+    ),
   );
   // The Tasks URL owns this filter; other collections keep their saved state.
   const viewState = useMemo(() => ({
@@ -780,7 +794,7 @@ export function IssuesList({
   useEffect(() => {
     onUpdatedBeforeChange?.(updatedBefore);
   }, [onUpdatedBeforeChange, updatedBefore]);
-  const showAgentCreatedTasks = useShowAgentCreatedTasks(selectedCompanyId, viewStateKey);
+  const showAgentCreatedTasks = useShowAgentCreatedTasks(selectedCompanyId, viewStateKey, showAgentCreatedTasksByDefault);
   useEffect(() => {
     if (!enableAgentCreatedVisibilityFilter) return;
     setViewState((previous) => previous.showAgentCreatedTasks === showAgentCreatedTasks
@@ -807,9 +821,12 @@ export function IssuesList({
     const nextContextKey = `${scopedKey}::${initialAssigneesKey}::${initialWorkspacesKey}`;
     if (prevViewStateContextKey.current !== nextContextKey) {
       prevViewStateContextKey.current = nextContextKey;
-      setViewState(getInitialWorkspaceViewState(scopedKey, initialAssignees, initialWorkspaces, defaultSortField));
+      setViewState(withAgentCreatedTasksDefault(
+        getInitialWorkspaceViewState(scopedKey, initialAssignees, initialWorkspaces, defaultSortField),
+        showAgentCreatedTasksByDefault,
+      ));
     }
-  }, [scopedKey, initialAssignees, initialAssigneesKey, initialWorkspaces, initialWorkspacesKey, defaultSortField]);
+  }, [scopedKey, initialAssignees, initialAssigneesKey, initialWorkspaces, initialWorkspacesKey, defaultSortField, showAgentCreatedTasksByDefault]);
 
   const prevColumnsScopedKey = useRef(scopedKey);
   useEffect(() => {
@@ -843,6 +860,19 @@ export function IssuesList({
       return next;
     });
   }, [scopedKey, selectedCompanyId, viewStateKey, visibleIssueColumns, onRoutineTasksOnlyChange, onSortChange, onUpdatedFilterChange, sort, viewState.sortField, viewState.sortDir, viewState.updatedWithin, viewState.updatedFrom, viewState.updatedTo]);
+
+  // In a list that shows agent-created tasks by default, switching them off is
+  // the person's choice and is stored as one. "Clear" hands over the default
+  // filter state itself and returns the list to its own default.
+  const updateFilters = useCallback((patch: Partial<IssueViewState>) => {
+    if (!showAgentCreatedTasksByDefault || patch.showAgentCreatedTasks === undefined) {
+      updateView(patch);
+    } else if (patch === defaultIssueFilterState) {
+      updateView({ ...patch, showAgentCreatedTasks: true, agentCreatedTasksChosen: false });
+    } else {
+      updateView({ ...patch, agentCreatedTasksChosen: true });
+    }
+  }, [showAgentCreatedTasksByDefault, updateView]);
 
   useEffect(() => {
     if (!experimentalSettingsLoaded || externalObjectsEnabled || viewState.externalObjectStatuses.length === 0) return;
@@ -1243,7 +1273,7 @@ export function IssuesList({
     enabled: !!selectedCompanyId,
   });
 
-  const activeFilterCount = countActiveIssueFilters(viewState, enableAgentCreatedVisibilityFilter);
+  const activeFilterCount = countActiveIssueFilters(viewState, enableAgentCreatedVisibilityFilter, showAgentCreatedTasksByDefault);
   const boardHighVolume = viewState.viewMode === "board" && filtered.length > KANBAN_BOARD_HIGH_VOLUME_THRESHOLD;
   const boardCompactCards =
     viewState.boardCardDensity === "compact"
@@ -1888,7 +1918,7 @@ export function IssuesList({
             enableRoutineTasksFilter={routineTasksOnly !== undefined}
             presentation="legacy"
             state={viewState}
-            onChange={updateView}
+            onChange={updateFilters}
             buttonVariant="outline"
             activeFilterCount={activeFilterCount}
             agents={agents}

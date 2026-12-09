@@ -275,6 +275,20 @@ export function normalizeIssueFilterState(value: unknown): IssueFilterState {
   };
 }
 
+/**
+ * Whether a list shows agent-created tasks. A list may show them until the
+ * person decides otherwise: `agentCreatedTasksChosen` marks a stored `false`
+ * as that decision. Without the mark it is only the value a view state was
+ * saved with, and the list's own default applies.
+ */
+export function resolveShowAgentCreatedTasks(
+  view: { showAgentCreatedTasks?: unknown; agentCreatedTasksChosen?: unknown } | null | undefined,
+  shownByDefault = false,
+): boolean {
+  if (view?.showAgentCreatedTasks === true) return true;
+  return shownByDefault && view?.agentCreatedTasksChosen !== true;
+}
+
 export function toggleIssueFilterValue(values: string[], value: string): string[] {
   return values.includes(value) ? values.filter((existing) => existing !== value) : [...values, value];
 }
@@ -459,6 +473,7 @@ export function applyIssueFilters(
 export function countActiveIssueFilters(
   state: IssueFilterState,
   enableAgentCreatedVisibilityFilter = false,
+  agentCreatedTasksShownByDefault = false,
 ): number {
   let count = 0;
   if (state.statuses.length > 0) count += 1;
@@ -472,6 +487,6 @@ export function countActiveIssueFilters(
   if (state.routineTasksOnly) count += 1;
   if (state.externalObjectStatuses.length > 0) count += 1;
   if (state.updatedWithin) count += 1;
-  if (enableAgentCreatedVisibilityFilter && state.showAgentCreatedTasks) count += 1;
+  if (enableAgentCreatedVisibilityFilter && state.showAgentCreatedTasks !== agentCreatedTasksShownByDefault) count += 1;
   return count;
 }

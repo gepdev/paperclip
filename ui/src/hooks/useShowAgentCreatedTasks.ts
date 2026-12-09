@@ -1,8 +1,12 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { resolveShowAgentCreatedTasks } from "../lib/issue-filters";
 import { taskCollectionPreferencesStorageKey, TASK_COLLECTION_PREFERENCES_CHANGED, TASK_COLLECTION_PREFERENCES_VERSION } from "../lib/task-collection-preferences";
 
-/** Subscribe the collection's fetching owner to its persisted filter control. */
-export function useShowAgentCreatedTasks(companyId: string | null, collectionKey: string): boolean {
+/**
+ * Subscribe the collection's fetching owner to its persisted filter control.
+ * `shownByDefault` is the collection's value until the person has chosen one.
+ */
+export function useShowAgentCreatedTasks(companyId: string | null, collectionKey: string, shownByDefault = false): boolean {
   const getSnapshot = useCallback(() => {
     try {
       const key = taskCollectionPreferencesStorageKey({ companyId: companyId ?? "__unscoped__", collectionKey });
@@ -12,11 +16,11 @@ export function useShowAgentCreatedTasks(companyId: string | null, collectionKey
       const valid = envelope?.version === TASK_COLLECTION_PREFERENCES_VERSION
         && envelope.companyId === (companyId ?? "__unscoped__") && envelope.collectionKey === collectionKey;
       const view = valid ? envelope.viewState : legacy ? JSON.parse(legacy) : null;
-      return view?.showAgentCreatedTasks === true;
+      return resolveShowAgentCreatedTasks(view, shownByDefault);
     } catch {
-      return false;
+      return shownByDefault;
     }
-  }, [companyId, collectionKey]);
+  }, [companyId, collectionKey, shownByDefault]);
   return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
 
