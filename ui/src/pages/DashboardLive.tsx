@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import { ArrowLeft, RadioTower } from "lucide-react";
+import { ArrowLeft, MonitorUp, RadioTower } from "lucide-react";
 import { Link } from "@/lib/router";
 import { EmptyState } from "../components/EmptyState";
 import { RUN_WALL_RUN_LIMIT, RunWall } from "../components/RunWall";
+import { Button } from "../components/ui/button";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useCompany } from "../context/CompanyContext";
 
@@ -42,7 +43,16 @@ export function DashboardLive() {
             Runs in progress with their live output, followed by the most recent finished runs.
           </p>
         </div>
-        <div className="text-sm text-muted-foreground">Showing up to {RUN_WALL_RUN_LIMIT}</div>
+        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          <span>Showing up to {RUN_WALL_RUN_LIMIT}</span>
+          {/* A new tab: the page is made for a window of its own on another screen. */}
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/dashboard/mission-control" target="_blank" rel="noopener">
+              <MonitorUp />
+              Mission control
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <RunWall companyId={selectedCompanyId} />

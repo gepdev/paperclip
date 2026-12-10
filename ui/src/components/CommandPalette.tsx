@@ -43,6 +43,7 @@ import {
   FileCode2,
   ListTodo,
   Plus,
+  MonitorUp,
   RadioTower,
   Search,
   ShieldCheck,
@@ -503,6 +504,10 @@ export function CommandPalette() {
           <CommandItem onSelect={() => go("/dashboard/live")} keywords={["run wall", "transcripts"]}>
             <RadioTower className="mr-2 h-4 w-4" />
             Watch live runs
+          </CommandItem>
+          <CommandItem onSelect={() => go("/dashboard/mission-control")} keywords={["full screen", "second monitor", "wall"]}>
+            <MonitorUp className="mr-2 h-4 w-4" />
+            Open mission control
           </CommandItem>
           <CommandItem onSelect={() => openPage("stop-run")}>
             <Square className="mr-2 h-4 w-4" />
