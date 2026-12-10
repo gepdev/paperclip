@@ -11,6 +11,13 @@ export const AGENT_RUN_ENVIRONMENT_MARKERS = [
 ] as const;
 
 const RUNNER_DAEMON_EXECUTABLE = "paperclip-runnerd";
+/**
+ * Opt-in: uids, comma-separated, whose loopback connections count as the operator's although the
+ * server cannot see the process behind them. Meant for a relay that runs as another user and that
+ * only the operator can reach, such as WSL's localhost forwarding (root) for a browser on Windows.
+ * Empty by default. The server's own uid is ignored: agent runs share it.
+ */
+export const OPERATOR_PEER_UIDS_ENV = "PAPERCLIP_LOCAL_OPERATOR_PEER_UIDS";
 const MAX_ANCESTRY_DEPTH = 64;
 const COMMAND_TIMEOUT_MS = 5_000;
 
@@ -37,7 +44,7 @@ export interface LocalProcessInfo {
   environment: Map<string, string>;
 }
 
-export type LocalPeerOwner = number | null | "unsupported" | { candidates: number[] };
+export type LocalPeerOwner = number | null | "unsupported" | { candidates: number[] } | { socketUid: number };
 
 export interface LocalProcessInspector {
   findPeerPids(sockets: readonly LocalPeerEndpoints[]): Promise<LocalPeerOwner[] | "unsupported">;
@@ -50,6 +57,11 @@ export function normalizeLoopbackAddress(address: string): string {
   if (lower.startsWith("::ffff:") && lower.includes(".")) return lower.slice("::ffff:".length);
   if (lower === "0:0:0:0:0:0:0:1") return "::1";
   return lower;
+}
+
+export function parseOperatorPeerUids(value: string | undefined, serverUid: number | undefined): ReadonlySet<number> {
+  const uids = (value ?? "").split(",").map((part) => part.trim()).filter((part) => /^\d+$/.test(part)).map(Number);
+  return new Set(uids.filter((uid) => uid !== serverUid));
 }
 
 function decodeProcNetAddress(hex: string): string | null {
@@ -210,8 +222,9 @@ const linuxInspector: LocalProcessInspector = {
       if (!entry) return null;
       const owner = owners.get(`socket:[${entry.inode}]`);
       if (owner !== undefined) return owner;
+      if (entry.uid !== process.getuid?.()) return { socketUid: entry.uid };
       const current = after ? findSocketInTables(after, sockets[index]!) : null;
-      if (!current || current.inode !== entry.inode || entry.uid !== process.getuid?.()) return null;
+      if (!current || current.inode !== entry.inode) return null;
       return { candidates: hidden };
     });
   },
@@ -357,6 +370,10 @@ export function createLocalAgentProcessBoundary(options: LocalAgentProcessBounda
   const inspector = options.inspector === undefined ? defaultLocalProcessInspector() : options.inspector;
   const serverPid = options.serverPid ?? process.pid;
   const serverEnvironment = options.serverEnvironment ?? process.env;
+  const operatorPeerUids = parseOperatorPeerUids(serverEnvironment[OPERATOR_PEER_UIDS_ENV], process.getuid?.());
+  if (operatorPeerUids.size) {
+    logger.info({ uids: [...operatorPeerUids] }, `${OPERATOR_PEER_UIDS_ENV} is set: loopback connections owned by these uids get implicit local board access`);
+  }
   const classifications = new WeakMap<object, Promise<LocalPeerClassification>>();
   let serverAncestors: Promise<ReadonlySet<number>> | null = null;
   let warnedUnsupported = false;
@@ -375,7 +392,7 @@ export function createLocalAgentProcessBoundary(options: LocalAgentProcessBounda
     if (owners === "unsupported") return sockets.map(() => "unsupported");
     const stopAt = await stopSet();
     const pids = owners.flatMap((owner) =>
-      typeof owner === "number" ? [owner] : owner !== null && typeof owner === "object" ? owner.candidates : []);
+      typeof owner === "number" ? [owner] : owner !== null && typeof owner === "object" && "candidates" in owner ? owner.candidates : []);
     const outside = [...new Set(pids.filter((pid) => !stopAt.has(pid)))];
     const chains = outside.length ? await inspector.ancestries(outside, stopAt) : new Map<number, LocalProcessInfo[] | null>();
     const operatorPid = (pid: number, minimumChain: number) => {
@@ -387,6 +404,7 @@ export function createLocalAgentProcessBoundary(options: LocalAgentProcessBounda
       if (owner === "unsupported") return "unsupported";
       if (owner === null) return "agent_run";
       if (typeof owner === "number") return operatorPid(owner, 0) ? "operator" : "agent_run";
+      if ("socketUid" in owner) return operatorPeerUids.has(owner.socketUid) ? "operator" : "agent_run";
       return owner.candidates.length && owner.candidates.every((pid) => operatorPid(pid, 2)) ? "operator" : "agent_run";
     });
   }

@@ -14,6 +14,7 @@ import {
   type LocalProcessInspector,
   findPeerPidInDarwinNetstat,
   findSocketInProcNet,
+  parseOperatorPeerUids,
 } from "../middleware/local-agent-process-boundary.js";
 
 const supported = process.platform === "linux" || process.platform === "darwin";
@@ -157,7 +158,7 @@ function inspectorForLaunchedProcesses(): LocalProcessInspector {
       if (owners === "unsupported") return owners;
       const root = launchedPid;
       return Promise.all(owners.map(async (owner) => {
-        if (owner === null || typeof owner !== "object") return owner;
+        if (owner === null || typeof owner !== "object" || !("candidates" in owner)) return owner;
         const launched = await Promise.all(owner.candidates.map(async (pid) =>
           root !== undefined && (await linux.ancestorPids(pid))?.includes(root) ? [pid] : []));
         return { candidates: launched.flat() };
@@ -411,5 +412,43 @@ describe("connections owned by processes the server cannot inspect", () => {
   it("refuses board access when the connection's owner cannot be found", async () => {
     const boundary = boundaryFor(null, {});
     expect(await boundary.classify({ ...socket })).toBe("agent_run");
+  });
+});
+
+describe("connections owned by another user", () => {
+  const inspector: LocalProcessInspector = {
+    async findPeerPids(sockets) {
+      return sockets.map((socket) => ({ socketUid: socket.remotePort === 2001 ? 0 : 33 }));
+    },
+    async ancestries() {
+      return new Map();
+    },
+    async ancestorPids(pid) {
+      return [pid];
+    },
+  };
+  const relay = { remoteAddress: "127.0.0.1", remotePort: 2001, localAddress: "127.0.0.1", localPort: 3100 };
+  const other = { remoteAddress: "127.0.0.1", remotePort: 2002, localAddress: "127.0.0.1", localPort: 3100 };
+
+  it("refuses board access by default", async () => {
+    const boundary = createLocalAgentProcessBoundary({ inspector, serverEnvironment: {} });
+    expect(await boundary.classify({ ...relay })).toBe("agent_run");
+    expect(await boundary.grantsImplicitBoard({ ...relay })).toBe(false);
+  });
+
+  it("keeps board access for a uid the operator listed, and for no other", async () => {
+    const boundary = createLocalAgentProcessBoundary({
+      inspector,
+      serverEnvironment: { PAPERCLIP_LOCAL_OPERATOR_PEER_UIDS: "0" },
+    });
+    expect(await boundary.classify({ ...relay })).toBe("operator");
+    expect(await boundary.grantsImplicitBoard({ ...relay })).toBe(true);
+    expect(await boundary.classify({ ...other })).toBe("agent_run");
+  });
+
+  it("reads the listed uids and never lists the server's own", () => {
+    expect([...parseOperatorPeerUids(" 0, 33 ,x,-1,", 1000)]).toEqual([0, 33]);
+    expect([...parseOperatorPeerUids("0,1000", 1000)]).toEqual([0]);
+    expect(parseOperatorPeerUids(undefined, 1000).size).toBe(0);
   });
 });
