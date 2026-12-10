@@ -6,6 +6,8 @@ import {
   WEEKLY_RETENTION_PRESETS,
   MONTHLY_RETENTION_PRESETS,
   DEFAULT_BACKUP_RETENTION,
+  DEFAULT_NUMBER_FORMAT_LOCALE,
+  resolveNumberFormatLocale,
 } from "@paperclipai/shared";
 import { LogOut, SlidersHorizontal } from "lucide-react";
 import { describeError } from "@/api/errors";
@@ -15,10 +17,11 @@ import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { InstanceTelemetrySetting } from "@/components/InstanceTelemetrySetting";
 import { ModeBadge } from "@/components/access/ModeBadge";
 import { Button } from "../components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
-import { cn } from "../lib/utils";
+import { cn, formatCents } from "../lib/utils";
 import { useSignOut } from "@/hooks/useSignOut";
 
 const FEEDBACK_TERMS_URL = import.meta.env.VITE_FEEDBACK_TERMS_URL?.trim() || "https://paperclip.ing/tos";
@@ -27,6 +30,7 @@ export function InstanceGeneralSettings({ embedded = false }: { embedded?: boole
   const { setBreadcrumbs } = useBreadcrumbs();
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [numberFormatDraft, setNumberFormatDraft] = useState<string | null>(null);
 
   const signOutMutation = useSignOut();
 
@@ -83,6 +87,9 @@ export function InstanceGeneralSettings({ embedded = false }: { embedded?: boole
   const censorUsernameInLogs = generalQuery.data?.censorUsernameInLogs === true;
   const feedbackDataSharingPreference = generalQuery.data?.feedbackDataSharingPreference ?? "prompt";
   const backupRetention: BackupRetentionPolicy = generalQuery.data?.backupRetention ?? DEFAULT_BACKUP_RETENTION;
+  const numberFormatLocale = generalQuery.data?.numberFormatLocale ?? DEFAULT_NUMBER_FORMAT_LOCALE;
+  const numberFormatInput = numberFormatDraft ?? numberFormatLocale;
+  const numberFormatTag = resolveNumberFormatLocale(numberFormatInput);
   const hiddenSettings = new Set(healthQuery.data?.hiddenSettings ?? []);
   const showDeploymentStatus = !hiddenSettings.has("instance.general.deploymentStatus");
   const showCensorUsernameInLogs = !hiddenSettings.has("instance.general.censorUsernameInLogs");
@@ -179,6 +186,65 @@ export function InstanceGeneralSettings({ embedded = false }: { embedded?: boole
       )}
 
       <InstanceTelemetrySetting disabled={updateGeneralMutation.isPending || signOutMutation.isPending} />
+
+      <section>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <h2 className="text-sm font-semibold">Number format</h2>
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              How the board writes amounts, counts and percentages, as a language tag such as{" "}
+              <code>en-US</code>, <code>it-IT</code> or <code>de-DE</code>. Amounts are typed the same way: with
+              this format's decimal sign and no thousands separator. Dates stay in English and amounts in US
+              dollars.
+            </p>
+          </div>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!numberFormatTag) return;
+              updateGeneralMutation.mutate(
+                { numberFormatLocale: numberFormatTag },
+                { onSuccess: () => setNumberFormatDraft(null) },
+              );
+            }}
+          >
+            <Input
+              aria-label="Number format"
+              aria-invalid={numberFormatTag === null}
+              className="w-40"
+              value={numberFormatInput}
+              onChange={(event) => setNumberFormatDraft(event.target.value)}
+              placeholder={DEFAULT_NUMBER_FORMAT_LOCALE}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              disabled={
+                numberFormatTag === null ||
+                numberFormatTag === numberFormatLocale ||
+                updateGeneralMutation.isPending ||
+                signOutMutation.isPending
+              }
+            >
+              Save
+            </Button>
+          </form>
+          {numberFormatTag === null ? (
+            <p role="alert" className="text-xs text-destructive">
+              Enter a language tag that this browser can format, such as en-US, it-IT or de-DE.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Sample: <span className="font-medium tabular-nums">{formatCents(123456789, "USD", numberFormatTag)}</span>
+            </p>
+          )}
+        </div>
+      </section>
 
       {showBackupRetention && (
       <section>

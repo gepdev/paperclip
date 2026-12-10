@@ -32,7 +32,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ANALYTICS_MASK_CLASS, ANALYTICS_WORK_CONTENT_CLASS, cutKeepsRedaction } from "@/lib/analytics/privacy";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 
 // Renderers contain UI labels only. All artifact-specific content is passed in.
 // Example values live exclusively in the individual stories' args.
@@ -144,12 +144,12 @@ function Diff({ additions, deletions, filesChanged }: DiffProps) {
     <div className="flex flex-wrap gap-2 font-mono text-xs">
       {additions != null && (
         <span className="text-(--status-task-icon-done)">
-          +{additions.toLocaleString("en-US")}
+          +{formatNumber(additions)}
         </span>
       )}
       {deletions != null && (
         <span className="text-(--status-task-icon-blocked)">
-          −{deletions.toLocaleString("en-US")}
+          −{formatNumber(deletions)}
         </span>
       )}
       {filesChanged != null && (

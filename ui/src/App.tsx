@@ -30,6 +30,7 @@ import { PaperclipLoading } from "./components/AnimatedPaperclipIcon";
 import { QueryErrorState } from "./components/QueryView";
 import { AGENT_FILTER_TABS } from "./lib/agent-filter-tabs";
 import { useCombinedInboxTasksEnabled } from "./hooks/useCombinedInboxTasksEnabled";
+import { useInstanceNumberFormat } from "./hooks/useInstanceNumberFormat";
 import { ChatConnectorsExperimentalGate } from "./components/ChatConnectorsExperimentalGate";
 import { useChatConnectorsEnabled } from "./hooks/useChatConnectorsEnabled";
 import { canEnterAppsConnect } from "./pages/apps/app-connect-policy";
@@ -789,6 +790,7 @@ export function App() {
   const streamlinedUiEnabled = classicStreamlinedUiEnabled || coordinatorWorkspaceEnabled;
   const streamlinedUiLoaded = classicStreamlinedUiLoaded && coordinatorWorkspaceLoaded;
   const { enabled: combinedInboxTasksEnabled } = useCombinedInboxTasksEnabled();
+  const numberFormat = useInstanceNumberFormat();
   useEffect(() => {
     // Download the requested collection while access/company checks run. Detail
     // code is already prefetched by row intent; don't compete with the cold list.
@@ -905,7 +907,8 @@ export function App() {
     <AnnouncementVisitProvider userId={userId}>
       <ConnectionStatusBanner />
       <PageLoadTracker routes={routeTree} />
-      <Suspense fallback={<PaperclipLoading />}><Routes>{routeTree}</Routes></Suspense>
+      {/* The format helpers are plain functions: a new number format reaches figures already on screen by remounting the routes. */}
+      <Suspense key={numberFormat} fallback={<PaperclipLoading />}><Routes>{routeTree}</Routes></Suspense>
       <OnboardingWizardVariant />
     </AnnouncementVisitProvider>
   );

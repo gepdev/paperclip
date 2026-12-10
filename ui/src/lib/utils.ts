@@ -2,6 +2,7 @@ import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { deriveAgentUrlKey, deriveProjectUrlKey, normalizeProjectUrlKey, hasNonAsciiContent } from "@paperclipai/shared";
 import type { BillingType, FinanceDirection, FinanceEventKind } from "@paperclipai/shared";
+import { GROUPED, formatDecimal, numberFormatLocale } from "./number-format";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -21,17 +22,19 @@ export function asFiniteNumber(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-export function formatCents(cents: number, currency = "USD"): string {
+// Amounts, counts and tokens follow the number format of the instance's general
+// settings, `en-US` unless the instance chose another. Dates stay English.
+export function formatCents(cents: number, currency = "USD", locale = numberFormatLocale()): string {
   // Older finance writes accepted arbitrary three-character codes. Keep those
   // amounts readable without passing an invalid currency to Intl.
   if (!/^[a-z]{3}$/i.test(currency)) {
-    return `${currency} ${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `${currency} ${(cents / 100).toLocaleString(locale, { ...GROUPED, minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
-  return (cents / 100).toLocaleString("en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (cents / 100).toLocaleString(locale, { ...GROUPED, style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export function formatNumber(n: number, options?: Intl.NumberFormatOptions): string {
-  return n.toLocaleString("en-US", options);
+  return n.toLocaleString(numberFormatLocale(), { ...GROUPED, ...options });
 }
 
 /**
@@ -88,9 +91,9 @@ export function relativeTime(date: Date | string): string {
 }
 
 export function formatTokens(n: number): string {
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  if (n >= 1_000_000_000) return `${formatDecimal(n / 1_000_000_000, 1)}B`;
+  if (n >= 1_000_000) return `${formatDecimal(n / 1_000_000, 1)}M`;
+  if (n >= 1_000) return `${formatDecimal(n / 1_000, 1)}k`;
   return String(n);
 }
 
@@ -286,5 +289,5 @@ export function projectWorkspaceUrl(
 
 /** Preserve sub-cent inference charges instead of showing a misleading $0.00. */
 export function formatDetailedCents(cents: string | number): string {
-  return (Number(cents) / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 9 });
+  return (Number(cents) / 100).toLocaleString(numberFormatLocale(), { ...GROUPED, style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 9 });
 }

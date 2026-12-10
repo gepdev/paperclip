@@ -28,7 +28,7 @@ import {
   zoomScaleForLevel,
 } from "@/components/timeline/WorkTimelineChart";
 import { formatDuration, TIMELINE_COLORS } from "@/lib/timeline/layout";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 import { useLocation } from "@/lib/router";
 import { useStreamlinedUiEnabled } from "@/hooks/useStreamlinedUiEnabled";
 
@@ -135,14 +135,14 @@ function rangeError(range: DateRangeState): string | null {
 }
 
 function formatInteger(value: number): string {
-  return new Intl.NumberFormat("en-US").format(value);
+  return formatNumber(value);
 }
 
 function formatCompactInteger(value: number): string {
-  return new Intl.NumberFormat("en-US", {
+  return formatNumber(value, {
     notation: "compact",
     maximumFractionDigits: 1,
-  }).format(value);
+  });
 }
 
 function spanStartMs(span: WorkTimelineResult["spans"][number]) {

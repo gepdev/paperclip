@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { useArtifactsV1Enabled } from "@/hooks/useArtifactsV1Enabled";
 import { skillRoute } from "@/lib/company-skill-routes";
 import { Link } from "@/lib/router";
-import { issueUrl } from "@/lib/utils";
+import { formatNumber, issueUrl } from "@/lib/utils";
 
 function SectionHeading({ id, title, count, question, action }: { id: string; title: string; count: number; question: string; action?: ReactNode }) {
   return (
@@ -110,8 +110,8 @@ export function ResponsibilitySkills({
 /** "Showing the newest 50 of 312", or "of 1,000 or more" once the count stops. */
 export function artifactsTruncationNote(shown: number, total: number): string {
   const of = total >= RESPONSIBILITY_ARTIFACT_COUNT_LIMIT
-    ? `${RESPONSIBILITY_ARTIFACT_COUNT_LIMIT.toLocaleString("en-US")} or more`
-    : total.toLocaleString("en-US");
+    ? `${formatNumber(RESPONSIBILITY_ARTIFACT_COUNT_LIMIT)} or more`
+    : formatNumber(total);
   return `Showing the newest ${shown} of ${of}.`;
 }
 

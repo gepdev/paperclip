@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubscriptionCostReport } from "@paperclipai/shared";
 import { SubscriptionCostCard } from "./SubscriptionCostCard";
 import { replayLeaks } from "@/lib/analytics/replay-recording.test-utils";
+import { setNumberFormatLocale } from "@/lib/number-format";
 
 const mocks = vi.hoisted(() => ({ update: vi.fn(), link: vi.fn() }));
 vi.mock("../api/subscriptions", () => ({ subscriptionsApi: mocks }));
@@ -33,7 +34,7 @@ describe("subscription costs", () => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     mocks.update.mockResolvedValue({}); mocks.link.mockResolvedValue({}); changed.mockClear();
   });
-  afterEach(() => { act(() => root.unmount()); container.remove(); client.clear(); vi.clearAllMocks(); });
+  afterEach(() => { act(() => root.unmount()); container.remove(); client.clear(); vi.clearAllMocks(); setNumberFormatLocale("en-US"); });
   async function render(report?: SubscriptionCostReport, error?: unknown) {
     await act(async () => root.render(<QueryClientProvider client={client}><SubscriptionCostCard companyId="company" report={report} error={error} onChanged={changed} /></QueryClientProvider>));
   }
@@ -92,6 +93,32 @@ describe("subscription costs", () => {
     await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await vi.waitFor(() => expect(mocks.update).toHaveBeenCalledWith("company", "account-1", expect.objectContaining({ amountCents: "120000.0000000", currency: "EUR", cadence: "year", expectedRevision: 0 })));
     expect(changed).toHaveBeenCalled();
+  });
+  it("reads a price typed in the instance's number format and never saves 1.000 as 1", async () => {
+    setNumberFormatLocale("it-IT");
+    const report = fixture(); report.accounts[0].price.amountCents = "125050.0000000";
+    report.monthlyTotals.push({ currency: "EUR", amountCents: "123456", estimatedCount: 0 });
+    await render(report);
+    expect(container.textContent!.replace(/\u00a0/g, " ")).toContain("100,00 USD/month");
+    expect(container.textContent!.replace(/\u00a0/g, " ")).toContain("1.234,56 EUR/month");
+    await click("View details"); await click("Edit price");
+    const amount = () => document.querySelector<HTMLInputElement>("#subscription-price")!;
+    const save = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount(), value);
+        amount().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    };
+    expect(amount().type).toBe("text");
+    expect(amount().value).toBe("1250,5");
+    for (const refused of ["1.000", "1.250,50", "-5"]) {
+      await save(refused);
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Check the amount, or reopen the account if another person updated it. Write it like 1250,50, without a thousands separator."));
+      expect(mocks.update).not.toHaveBeenCalled();
+    }
+    await save("1300,25");
+    await vi.waitFor(() => expect(mocks.update).toHaveBeenCalledWith("company", "account-1", expect.objectContaining({ amountCents: "130025.0000000" })));
   });
   it("hides editing when the viewer does not own the account", async () => {
     const report = fixture(); report.accounts[0].canEdit = false;

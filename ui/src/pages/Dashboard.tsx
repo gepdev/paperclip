@@ -29,6 +29,7 @@ import { ActivityRow } from "../components/ActivityRow";
 import { ActivityList } from "../components/ActivityList";
 import { timeAgo } from "../lib/timeAgo";
 import { cn, formatCents } from "../lib/utils";
+import { formatPlainNumber } from "../lib/number-format";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Bot, CircleDot, DollarSign, ShieldCheck, LayoutDashboard, PauseCircle } from "lucide-react";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart, getLast14Days, summarizeRunActivity } from "../components/ActivityCharts";
@@ -508,7 +509,7 @@ export function Dashboard() {
               description={
                 <span>
                   {data.costs.monthBudgetCents > 0
-                    ? `${data.costs.monthUtilizationPercent}% of ${formatCents(data.costs.monthBudgetCents)} budget`
+                    ? `${formatPlainNumber(data.costs.monthUtilizationPercent)}% of ${formatCents(data.costs.monthBudgetCents)} budget`
                     : "Unlimited budget"}
                 </span>
               }

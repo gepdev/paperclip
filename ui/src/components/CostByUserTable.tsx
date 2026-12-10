@@ -2,7 +2,7 @@ import type { CostByUserReport } from "@paperclipai/shared";
 import { CostAmount } from "./CostAmount";
 import { Identity } from "./Identity";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
-import { formatTokens } from "../lib/utils";
+import { formatNumber, formatTokens } from "../lib/utils";
 
 export function CostByUserTable({ report }: { report: CostByUserReport }) {
   return (
@@ -31,7 +31,7 @@ export function CostByUserTable({ report }: { report: CostByUserReport }) {
                   <th scope="row" className="py-3 pr-4 text-left font-normal">
                     {row.userId ? <Identity name={row.userName ?? "Unknown user"} avatarUrl={row.userImage} /> : "Unattributed"}
                   </th>
-                  <td className="px-4 py-3 text-right tabular-nums">{row.runCount.toLocaleString()}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{formatNumber(row.runCount)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">
                     {formatTokens(row.inputTokens + row.cachedInputTokens)}
                     {row.cachedInputTokens > 0 && <div className="whitespace-nowrap text-xs text-muted-foreground">{formatTokens(row.cachedInputTokens)} cached</div>}

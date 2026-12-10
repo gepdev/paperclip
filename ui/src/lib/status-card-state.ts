@@ -1,4 +1,5 @@
 import type { StatusCard, StatusCardRefreshPolicy } from "@paperclipai/shared";
+import { formatPlainNumber, formatUsd } from "./number-format";
 
 /**
  * The lifecycle states a status card renders as on the board (plan §7,
@@ -114,14 +115,14 @@ export const STATUS_CARD_LIFECYCLE_PRESENTATION: Record<
 /** Compact token count, e.g. `1.1k`, `950`, `12.4k`. */
 export function formatTokens(tokens: number): string {
   if (tokens < 1000) return `${tokens}`;
-  return `${(tokens / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  return `${formatPlainNumber(Number((tokens / 1000).toFixed(1)))}k`;
 }
 
 /** US-dollar cost from integer cents, e.g. `$0.09`, `$1.20`. Sub-cent → `<$0.01`. */
 export function formatUsdFromCents(cents: number): string {
-  if (cents <= 0) return "$0.00";
-  if (cents < 1) return "<$0.01";
-  return `$${(cents / 100).toFixed(2)}`;
+  if (cents <= 0) return formatUsd(0, 2);
+  if (cents < 1) return `<${formatUsd(0.01, 2)}`;
+  return formatUsd(cents / 100, 2);
 }
 
 /** A one-line, human summary of a card's refresh policy for chips and footers. */

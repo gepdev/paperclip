@@ -106,6 +106,7 @@ import { Inbox as LegacyInbox } from "./LegacyInbox";
 
 import { StatusIcon } from "../components/StatusIcon";
 import { cn } from "../lib/utils";
+import { formatPlainNumber } from "../lib/number-format";
 import { StatusBadge } from "../components/StatusBadge";
 import { approvalLabel, defaultTypeIcon, typeIcon } from "../components/ApprovalPayload";
 import { timeAgo } from "../lib/timeAgo";
@@ -3699,7 +3700,7 @@ function StreamlinedInbox({
                     <AlertTriangle className="h-4 w-4 shrink-0 text-yellow-400" />
                     <span className="text-sm">
                       Budget at{" "}
-                      <span className="font-medium">{dashboard!.costs.monthUtilizationPercent}%</span>{" "}
+                      <span className="font-medium">{formatPlainNumber(dashboard!.costs.monthUtilizationPercent)}%</span>{" "}
                       utilization this month
                     </span>
                   </Link>

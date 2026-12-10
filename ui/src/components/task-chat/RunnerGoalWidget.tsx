@@ -10,6 +10,7 @@ import { issuesApi } from "@/api/issues";
 import { useCompanyLiveEvent } from "@/context/LiveUpdatesProvider";
 import { queryKeys } from "@/lib/queryKeys";
 import { cn } from "@/lib/utils";
+import { formatDecimal } from "@/lib/number-format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,7 +41,7 @@ function formatDuration(seconds: number) {
 }
 
 function formatTokens(tokens: number) {
-  return tokens >= 1_000 ? `${(tokens / 1_000).toFixed(tokens >= 10_000 ? 0 : 1)}k` : String(tokens);
+  return tokens >= 1_000 ? `${formatDecimal(tokens / 1_000, tokens >= 10_000 ? 0 : 1)}k` : String(tokens);
 }
 
 export function useRunnerGoalControl(issueId: string | null, agentId: string | null) {

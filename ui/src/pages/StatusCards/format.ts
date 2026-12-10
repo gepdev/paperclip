@@ -1,10 +1,11 @@
 import type { StatusCardRefreshPolicy, StatusCardUpdate } from "@paperclipai/shared";
+import { formatDecimal, formatUsd } from "@/lib/number-format";
 
 /** "1.1k tok" / "940 tok" — compact token count for footers and chips. */
 export function formatTokens(tokens: number | null | undefined): string | null {
   if (tokens === null || tokens === undefined) return null;
   if (tokens < 1000) return `${tokens} tok`;
-  return `${(tokens / 1000).toFixed(1)}k tok`;
+  return `${formatDecimal(tokens / 1000, 1)}k tok`;
 }
 
 /**
@@ -14,9 +15,9 @@ export function formatTokens(tokens: number | null | undefined): string | null {
 export function formatCents(cents: number | null | undefined): string | null {
   if (cents === null || cents === undefined) return null;
   const dollars = cents / 100;
-  if (dollars === 0) return "$0.00";
-  if (dollars < 0.1) return `$${dollars.toFixed(3)}`;
-  return `$${dollars.toFixed(2)}`;
+  if (dollars === 0) return formatUsd(0, 2);
+  if (dollars < 0.1) return formatUsd(dollars, 3);
+  return formatUsd(dollars, 2);
 }
 
 export interface StatusCardRollup {
@@ -137,7 +138,7 @@ export function estimateStatusCardCost(policy: StatusCardRefreshPolicy): StatusC
 
 /** "0.4k in / 0.2k out" — the per-update token split shown in history rows. */
 export function formatTokenSplit(inputTokens: number, outputTokens: number): string {
-  const fmt = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`);
+  const fmt = (n: number) => (n < 1000 ? `${n}` : `${formatDecimal(n / 1000, 1)}k`);
   return `${fmt(inputTokens)} in / ${fmt(outputTokens)} out`;
 }
 

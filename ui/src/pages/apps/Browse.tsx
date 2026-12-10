@@ -132,7 +132,7 @@ import {
   type ConnectionOwnerProfile,
 } from "./connection-owner";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 
 export type ConnectorRowModel = {
   key: string;
@@ -1172,7 +1172,7 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
           </Button>
           <p className="text-2xl leading-8 font-semibold tracking-tight text-foreground">
             {PLUGIN_CATEGORIES[categoryId].label}
-            {loading ? null : <span className="font-normal text-muted-foreground tabular-nums"> ({visibleRows.length.toLocaleString()})</span>}
+            {loading ? null : <span className="font-normal text-muted-foreground tabular-nums"> ({formatNumber(visibleRows.length)})</span>}
           </p>
         </div>
       ) : <PluginsHeader options={PLUGIN_ADD_OPTIONS} onNavigate={navigate} />}
@@ -1284,7 +1284,7 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
       {accountLoadErrors.length ? <p role="alert" className="text-sm text-destructive">Couldn’t load {Array.from(new Set(accountLoadErrors)).join(" or ")} accounts. Use Refresh in the connection’s menu to try again.</p> : null}
 
       {!loading && !pluginKey && !marketplace && catalogRows.length > 0 ? <nav aria-label="Connector catalog pages" className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <p className="text-muted-foreground" role="status">{pageStart + 1}–{Math.min(pageStart + CATALOG_PAGE_SIZE, catalogRows.length)} of {catalogRows.length.toLocaleString()} connectors</p>
+        <p className="text-muted-foreground" role="status">{pageStart + 1}–{Math.min(pageStart + CATALOG_PAGE_SIZE, catalogRows.length)} of {formatNumber(catalogRows.length)} connectors</p>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => { setPage(currentPage - 1); catalogTop.current?.scrollIntoView?.({ block: "start" }); }}>Previous</Button>
           <span className="text-xs text-muted-foreground">Page {currentPage} of {pageCount}</span>

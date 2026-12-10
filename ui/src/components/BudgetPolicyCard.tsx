@@ -3,18 +3,21 @@ import { useEffect, useId, useState } from "react";
 import type { BudgetPolicySummary } from "@paperclipai/shared";
 import { AlertTriangle, PauseCircle, ShieldAlert, Wallet } from "lucide-react";
 import { cn, formatCents } from "../lib/utils";
+import { amountInputFormatHint, amountInputValue, formatPlainNumber, parseAmountInput } from "../lib/number-format";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
 function centsInputValue(value: number) {
-  return (value / 100).toFixed(2);
+  return amountInputValue((value / 100).toFixed(2));
 }
 
 function parseDollarInput(value: string) {
   const normalized = value.trim();
   if (normalized.length === 0) return 0;
-  const parsed = Number(normalized);
+  const plain = parseAmountInput(normalized);
+  if (plain === null) return null;
+  const parsed = Number(plain);
   if (!Number.isFinite(parsed) || parsed < 0) return null;
   return Math.round(parsed * 100);
 }
@@ -52,17 +55,18 @@ export function BudgetPolicyCard({
     setDraftBudget(centsInputValue(summary.amount));
   }, [summary.amount]);
 
-  const [reservation, setReservation] = useState(centsToUsd(summary.reservationCents ?? 0));
+  const [reservation, setReservation] = useState(amountInputValue(centsToUsd(summary.reservationCents ?? 0)));
   const reservationErrorId = useId();
-  useEffect(() => setReservation(centsToUsd(summary.reservationCents ?? 0)), [summary.reservationCents]);
+  useEffect(() => setReservation(amountInputValue(centsToUsd(summary.reservationCents ?? 0))), [summary.reservationCents]);
   let reservationCents: string | null = null;
-  try { if (!reservation.trim().startsWith("-")) reservationCents = usdToCents(reservation.trim()); } catch { /* Shown as invalid input below. */ }
+  const reservationPlain = parseAmountInput(reservation.trim());
+  try { if (reservationPlain !== null && !reservationPlain.startsWith("-")) reservationCents = usdToCents(reservationPlain); } catch { /* Shown as invalid input below. */ }
   const reservationSection = onReservationChange ? <div className="space-y-2">
     <label className="text-sm">Reserve per run (USD)
       <Input aria-label="Reserve per run (USD)" aria-invalid={reservationCents === null} aria-describedby={reservationCents === null ? reservationErrorId : undefined}
         value={reservation} onChange={event => setReservation(event.target.value)} inputMode="decimal" />
     </label>
-    {reservationCents === null && <p id={reservationErrorId} role="alert" className="text-xs text-destructive">Enter a valid amount of zero or more.</p>}
+    {reservationCents === null && <p id={reservationErrorId} role="alert" className="text-xs text-destructive">Enter a valid amount of zero or more.{amountInputFormatHint()}</p>}
     <p className="text-xs text-muted-foreground">An estimate held before each run starts. Zero disables the estimate. Actual provider charges may exceed it.</p>
     <Button variant="outline" disabled={isSaving || reservationCents === null || reservationCents === (summary.reservationCents ?? "0.0000000")}
       onClick={() => { if (reservationCents !== null) onReservationChange(reservationCents); }}>Update reservation</Button>
@@ -96,7 +100,7 @@ export function BudgetPolicyCard({
         <div className="text-(length:--text-micro) uppercase tracking-(--tracking-caps) text-muted-foreground">Observed</div>
         <div className="mt-2 text-xl font-semibold tabular-nums">{formatCents(summary.observedAmount)}</div>
         <div className="mt-1 text-xs text-muted-foreground">
-          {summary.amount > 0 ? `${summary.utilizationPercent}% of limit` : "No cap configured"}
+          {summary.amount > 0 ? `${formatPlainNumber(summary.utilizationPercent)}% of limit` : "No cap configured"}
         </div>
       </div>
       <div>
@@ -115,7 +119,7 @@ export function BudgetPolicyCard({
         <div className="text-(length:--text-micro) uppercase tracking-(--tracking-caps) text-muted-foreground">Observed</div>
         <div className="mt-2 text-xl font-semibold tabular-nums">{formatCents(summary.observedAmount)}</div>
         <div className="mt-1 text-xs text-muted-foreground">
-          {summary.amount > 0 ? `${summary.utilizationPercent}% of limit` : "No cap configured"}
+          {summary.amount > 0 ? `${formatPlainNumber(summary.utilizationPercent)}% of limit` : "No cap configured"}
         </div>
       </div>
       <div className="rounded-xl border border-border/70 bg-black/[0.18] px-4 py-3">
@@ -183,7 +187,7 @@ export function BudgetPolicyCard({
           onChange={(event) => setDraftBudget(event.target.value)}
           className="mt-2"
           inputMode="decimal"
-          placeholder="0.00"
+          placeholder={amountInputValue("0.00")}
         />
       </div>
       <Button
@@ -229,7 +233,7 @@ export function BudgetPolicyCard({
         {saveSection}
         {advancedSettings}
         {parsedDraft === null ? (
-          <p className="text-xs text-destructive">Enter a valid non-negative dollar amount.</p>
+          <p className="text-xs text-destructive">Enter a valid non-negative dollar amount.{amountInputFormatHint()}</p>
         ) : null}
       </div>
     );
@@ -259,7 +263,7 @@ export function BudgetPolicyCard({
         {saveSection}
         {advancedSettings}
         {parsedDraft === null ? (
-          <p className="text-xs text-destructive">Enter a valid non-negative dollar amount.</p>
+          <p className="text-xs text-destructive">Enter a valid non-negative dollar amount.{amountInputFormatHint()}</p>
         ) : null}
       </CardContent>
     </Card>

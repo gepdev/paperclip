@@ -14,7 +14,7 @@ import {
 } from "react";
 import { useVisibleWelcomeEntry } from "@/lib/onboarding-chat";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 import { taskChatComposerSurfaceClasses } from "./composer-surface";
 import { useComposerStop } from "@/hooks/useComposerStop";
 import { useComposerSubmitKey } from "@/hooks/useComposerSubmitKey";
@@ -946,7 +946,7 @@ export function TaskChatComposer({
       return;
     }
     if (swarmCommand && swarmCommand.request.length > SWARM_REQUEST_MAX_CHARS) {
-      setActionError(`This swarm request is too long. Keep what follows /swarm under ${SWARM_REQUEST_MAX_CHARS.toLocaleString("en-US")} characters.`);
+      setActionError(`This swarm request is too long. Keep what follows /swarm under ${formatNumber(SWARM_REQUEST_MAX_CHARS)} characters.`);
       return;
     }
     const swarmSettingsRefusal = swarmCommand ? swarmRunSettingsRefusal(runSettings) : null;

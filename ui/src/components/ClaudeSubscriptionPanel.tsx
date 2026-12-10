@@ -1,6 +1,7 @@
 import { quotaUnavailableMessage } from "@/lib/quota-refresh";
 import type { QuotaWindow } from "@paperclipai/shared";
 import { cn, quotaSourceDisplayName } from "@/lib/utils";
+import { formatPlainNumber } from "@/lib/number-format";
 
 interface ClaudeSubscriptionPanelProps {
   windows: QuotaWindow[];
@@ -121,7 +122,7 @@ export function ClaudeSubscriptionPanel({
                 </div>
                 {window.usedPercent != null ? (
                   <div className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
-                    {window.usedPercent}% used
+                    {formatPlainNumber(window.usedPercent)}% used
                   </div>
                 ) : null}
               </div>

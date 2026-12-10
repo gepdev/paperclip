@@ -2,17 +2,20 @@ import { useState } from "react";
 import type { BudgetIncident } from "@paperclipai/shared";
 import { AlertOctagon, AlertTriangle, ArrowUpRight, PauseCircle } from "lucide-react";
 import { formatCents } from "../lib/utils";
+import { amountInputFormatHint, amountInputValue, parseAmountInput } from "../lib/number-format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
 function centsInputValue(value: number) {
-  return (value / 100).toFixed(2);
+  return amountInputValue((value / 100).toFixed(2));
 }
 
 function parseDollarInput(value: string) {
-  const parsed = Number(value);
+  const plain = parseAmountInput(value);
+  if (plain === null) return null;
+  const parsed = Number(plain);
   if (!Number.isFinite(parsed) || parsed < 0) return null;
   return Math.round(parsed * 100);
 }
@@ -106,7 +109,7 @@ export function BudgetIncidentCard({
               value={draftAmount}
               onChange={(event) => setDraftAmount(event.target.value)}
               inputMode="decimal"
-              placeholder="0.00"
+              placeholder={amountInputValue("0.00")}
             />
             <Button
               className="gap-2"
@@ -122,6 +125,11 @@ export function BudgetIncidentCard({
           {parsed !== null && parsed <= incident.amountObserved ? (
             <p className="mt-2 text-xs text-red-700 dark:text-red-200/80">
               The new budget must exceed current observed spend.
+            </p>
+          ) : null}
+          {parsed === null && amountInputFormatHint() ? (
+            <p className="mt-2 text-xs text-red-700 dark:text-red-200/80">
+              Enter a valid non-negative dollar amount.{amountInputFormatHint()}
             </p>
           ) : null}
         </div>

@@ -24,6 +24,7 @@ import {
   type ResponsibilityMetricKind,
 } from "@paperclipai/shared";
 import { ApiError } from "@/api/client";
+import { formatNumber } from "./utils";
 
 /** Display order for status everywhere: what needs you first. */
 export const RESPONSIBILITY_HEALTH_ORDER: readonly ResponsibilityHealth[] = ["behind", "at_risk", "on_track", "not_measured"];
@@ -88,9 +89,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function formatPlainNumber(value: number): string {
   const abs = Math.abs(value);
   if (abs >= 1_000_000) {
-    return value.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
+    return formatNumber(value, { notation: "compact", maximumFractionDigits: 1 });
   }
-  return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return formatNumber(value, { maximumFractionDigits: 2 });
 }
 
 /**

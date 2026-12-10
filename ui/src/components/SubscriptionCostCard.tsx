@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { SUBSCRIPTION_CURRENCIES, centsToUsd, usdToCents, type SubscriptionAccountReport, type SubscriptionCostReport, type SubscriptionUsage } from "@paperclipai/shared";
 import { subscriptionsApi } from "../api/subscriptions";
 import { cn, formatCents, formatDateTime, formatTokens, providerDisplayName } from "../lib/utils";
+import { GROUPED, amountInputFormatHint, amountInputType, amountInputValue, numberFormatLocale, parseAmountInput } from "../lib/number-format";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
@@ -13,7 +14,15 @@ import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 
 export function subscriptionMoney(cents: string, currency: string) {
   return currency === "USD" ? formatCents(Number(cents))
-    : new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "code" }).format(Number(cents) / 100);
+    : new Intl.NumberFormat(numberFormatLocale(), { ...GROUPED, style: "currency", currency, currencyDisplay: "code" }).format(Number(cents) / 100);
+}
+
+/** The typed price in cents. Text the instance's number format cannot read throws, which shows the save error. */
+function priceCents(text: string) {
+  const plain = parseAmountInput(text);
+  // A text field has no `min` to keep a negative price out.
+  if (plain === null || (amountInputType() === "text" && plain.startsWith("-"))) throw new Error("Invalid amount");
+  return usdToCents(plain);
 }
 
 export function SubscriptionTokenUsage({ usage }: { usage: SubscriptionUsage }) {
@@ -27,13 +36,13 @@ function SubscriptionEditor({ account, accounts, companyId, onDone }: {
   account: SubscriptionAccountReport; accounts: SubscriptionAccountReport[]; companyId: string; onDone: () => void;
 }) {
   const [plan, setPlan] = useState(account.price.plan);
-  const [amount, setAmount] = useState(account.price.amountCents == null ? "" : centsToUsd(account.price.amountCents).replace(/\.?0+$/, ""));
+  const [amount, setAmount] = useState(account.price.amountCents == null ? "" : amountInputValue(centsToUsd(account.price.amountCents).replace(/\.?0+$/, "")));
   const [currency, setCurrency] = useState(account.price.currency);
   const [cadence, setCadence] = useState(account.price.cadence);
   const [status, setStatus] = useState(account.price.status);
   const [targetId, setTargetId] = useState("");
   const save = useMutation({ mutationFn: () => subscriptionsApi.update(companyId, account.id, {
-    expectedRevision: account.price.revision, plan, amountCents: amount.trim() ? usdToCents(amount.trim()) : null,
+    expectedRevision: account.price.revision, plan, amountCents: amount.trim() ? priceCents(amount.trim()) : null,
     currency: currency as typeof SUBSCRIPTION_CURRENCIES[number], cadence, status,
   }), onSuccess: onDone });
   const link = useMutation({ mutationFn: () => subscriptionsApi.link(companyId, account.id, targetId, account.price.revision,
@@ -45,13 +54,13 @@ function SubscriptionEditor({ account, accounts, companyId, onDone }: {
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); save.mutate(); }}>
       <div className="space-y-2"><Label htmlFor="subscription-plan">Plan</Label><Input id="subscription-plan" value={plan} onChange={event => setPlan(event.target.value)} required maxLength={100} /></div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2"><Label htmlFor="subscription-price">Price per billing period</Label><Input id="subscription-price" type="number" min="0" step="any" value={amount} placeholder="Unknown" onChange={event => setAmount(event.target.value)} /></div>
+        <div className="space-y-2"><Label htmlFor="subscription-price">Price per billing period</Label><Input id="subscription-price" type={amountInputType()} inputMode="decimal" min="0" step="any" value={amount} placeholder="Unknown" onChange={event => setAmount(event.target.value)} /></div>
         <div className="space-y-2"><Label htmlFor="subscription-currency">Currency</Label><select id="subscription-currency" className={selectClass} value={currency} onChange={event => setCurrency(event.target.value)}>{SUBSCRIPTION_CURRENCIES.map(code => <option key={code}>{code}</option>)}</select></div>
         <div className="space-y-2"><Label htmlFor="subscription-cadence">Billed</Label><select id="subscription-cadence" className={selectClass} value={cadence} onChange={event => setCadence(event.target.value as typeof cadence)}><option value="month">Monthly</option><option value="year">Annually</option></select></div>
         <div className="space-y-2"><Label htmlFor="subscription-status">Tracking</Label><select id="subscription-status" className={selectClass} value={status} onChange={event => setStatus(event.target.value as typeof status)}><option value="active">Active</option><option value="ended">Subscription ended</option><option value="excluded">Exclude from this organization</option></select></div>
       </div>
       <p className="text-xs text-muted-foreground">Enter the full amount for one account or seat. Annual prices are divided by 12. Changes apply from now. Ending tracking here does not cancel your provider subscription.</p>
-      {save.error && <p role="alert" className="text-sm text-destructive">Could not save this price. Check the amount, or reopen the account if another person updated it.</p>}
+      {save.error && <p role="alert" className="text-sm text-destructive">Could not save this price. Check the amount, or reopen the account if another person updated it.{amountInputFormatHint()}</p>}
       <div className="flex items-center justify-between"><Button type="button" variant="ghost" disabled={busy} onClick={onDone}>Cancel</Button><Button type="submit" disabled={busy}>{save.isPending ? "Saving…" : "Save price"}</Button></div>
     </form>
     {targets.length > 0 && <div className="space-y-2 border-t border-border pt-4">
@@ -76,7 +85,7 @@ export function SubscriptionCostCard({ companyId, report, error, onChanged }: {
     <Card className="block p-4">
       <div className="text-(length:--text-micro) uppercase tracking-(--tracking-eyebrow) text-muted-foreground">Subscriptions</div>
       <div className="mt-2 font-mono text-2xl font-semibold tabular-nums">
-        {known ? report!.monthlyTotals.map(total => <div key={total.currency}>{subscriptionMoney(total.amountCents, total.currency)}<span className="text-sm font-normal">/month</span></div>) : report && report.activeCount === 0 && report.accounts.length > 0 ? "$0.00/month" : "—"}
+        {known ? report!.monthlyTotals.map(total => <div key={total.currency}>{subscriptionMoney(total.amountCents, total.currency)}<span className="text-sm font-normal">/month</span></div>) : report && report.activeCount === 0 && report.accounts.length > 0 ? `${formatCents(0)}/month` : "—"}
       </div>
       <div className="mt-1 space-y-1 text-xs text-muted-foreground">
         {report ? <>

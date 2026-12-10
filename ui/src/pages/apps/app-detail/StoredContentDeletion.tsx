@@ -17,11 +17,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/context/ToastContext";
 import { queryKeys } from "@/lib/queryKeys";
-import { relativeTime } from "@/lib/utils";
+import { formatNumber, relativeTime } from "@/lib/utils";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 
 function plural(count: number, one: string, many: string) {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
+  return `${formatNumber(count)} ${count === 1 ? one : many}`;
 }
 
 export function storedContentSummary(content: ToolConnectionStoredContent, appName: string): string {

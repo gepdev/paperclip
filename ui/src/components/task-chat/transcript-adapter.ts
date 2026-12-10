@@ -9,6 +9,7 @@ import { foldApprovedAutoReviews } from "./fold-auto-reviews";
 import { isFatalProviderError, isStatusNotice, isStatusNoticePayload, statusNoticeCategory } from "./status-notice-presentation";
 import type { TranscriptEntry } from "@/adapters";
 import { formatContextTokens } from "@/lib/context-tokens";
+import { formatDecimal } from "@/lib/number-format";
 import { turnChangesFromEditRows } from "./turn-file-changes";
 import type {
   TaskChatDiff,
@@ -2342,7 +2343,7 @@ function formatDurationLabel(ms: number): string | undefined {
 
 function formatTokensLabel(tokens: number): string | undefined {
   if (!Number.isFinite(tokens) || tokens <= 0) return undefined;
-  const label = tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : `${tokens}`;
+  const label = tokens >= 1000 ? `${formatDecimal(tokens / 1000, 1)}k` : `${tokens}`;
   return `${label} tokens`;
 }
 

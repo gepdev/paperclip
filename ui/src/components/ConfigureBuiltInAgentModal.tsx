@@ -19,6 +19,7 @@ import { InlineBanner } from "@/components/InlineBanner";
 import { listAdapterOptions } from "@/adapters/metadata";
 import { agentsApi } from "@/api/agents";
 import { queryKeys } from "@/lib/queryKeys";
+import { amountInputFormatHint, amountInputType, amountInputValue, parseAmountInput } from "@/lib/number-format";
 import { ApiError } from "@/api/client";
 import {
   builtInAgentsApi,
@@ -38,7 +39,9 @@ function defaultAdapterType(state: BuiltInAgentState): string {
 function parseBudgetMonthlyCents(value: string): number | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
-  const cents = Math.round(Number(trimmed) * 100);
+  const plain = parseAmountInput(trimmed);
+  if (plain === null) return undefined;
+  const cents = Math.round(Number(plain) * 100);
   return Number.isFinite(cents) && cents >= 0 ? cents : undefined;
 }
 
@@ -81,7 +84,7 @@ export function ConfigureBuiltInAgentModal({
   const [modelOpen, setModelOpen] = useState(false);
   const [budgetDollars, setBudgetDollars] = useState<string>(() => {
     const cents = definition.defaultBudgetMonthlyCents ?? 0;
-    return cents > 0 ? String(cents / 100) : "";
+    return cents > 0 ? amountInputValue(String(cents / 100)) : "";
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -215,7 +218,7 @@ export function ConfigureBuiltInAgentModal({
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">$</span>
               <Input
-                type="number"
+                type={amountInputType()}
                 min="0"
                 step="1"
                 inputMode="decimal"
@@ -227,6 +230,11 @@ export function ConfigureBuiltInAgentModal({
               <span className="text-sm text-muted-foreground">/ month</span>
             </div>
           </Field>
+          {!budgetValid && amountInputFormatHint() ? (
+            <p className="text-sm text-destructive" role="alert">
+              Enter a valid monthly budget.{amountInputFormatHint()}
+            </p>
+          ) : null}
 
           {error && (
             <p className="text-sm text-destructive" role="alert">

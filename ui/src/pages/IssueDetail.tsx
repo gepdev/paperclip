@@ -226,10 +226,12 @@ import {
   relativeTime,
   cn,
   formatDurationMs,
+  formatNumber,
   formatTokens,
   visibleRunCostUsd,
   visibleRunTokenTotal,
 } from "../lib/utils";
+import { formatUsd } from "../lib/number-format";
 import { liveBlueBadge } from "../lib/status-colors";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { ProjectTile } from "../components/ProjectTile";
@@ -3122,7 +3124,7 @@ function IssueDetailActivityTab({
                 <span className="font-medium text-foreground">This task</span>
                 {issueCostSummary.hasCost ? (
                   <span className="font-medium text-foreground">
-                    ${issueCostSummary.cost.toFixed(4)}
+                    {formatUsd(issueCostSummary.cost, 4)}
                   </span>
                 ) : null}
                 {issueCostSummary.hasTokens ? (
@@ -3149,8 +3151,8 @@ function IssueDetailActivityTab({
                 <div className="flex flex-wrap gap-3">
                   <span className="font-medium text-foreground">
                     Including sub-tasks{" "}
-                    {(issueTreeCostSummary.costCents / 100).toLocaleString(
-                      undefined,
+                    {formatNumber(
+                      issueTreeCostSummary.costCents / 100,
                       {
                         style: "currency",
                         currency: "USD",

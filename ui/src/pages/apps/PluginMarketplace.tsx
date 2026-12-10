@@ -15,7 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 import { AppLogo } from "./AppLogo";
 
 export type PluginTileState = "available" | "connected" | "attention";
@@ -124,7 +124,7 @@ export function PluginShelf({ id, title, count, onSeeAll, children }: { id: stri
       <div className="flex min-h-8 items-center justify-between gap-4">
         <h2 id={`${id}-title`} className="text-base font-semibold text-foreground">
           {title}
-          {count === undefined ? null : <span className="font-normal text-muted-foreground tabular-nums"> ({count.toLocaleString()})</span>}
+          {count === undefined ? null : <span className="font-normal text-muted-foreground tabular-nums"> ({formatNumber(count)})</span>}
         </h2>
         {onSeeAll ? (
           <Button type="button" variant="ghost" size="sm" className="-mr-3 h-8 text-muted-foreground" aria-label={`See all ${title}`} onClick={onSeeAll}>

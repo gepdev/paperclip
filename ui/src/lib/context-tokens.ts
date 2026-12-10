@@ -1,3 +1,5 @@
+import { formatPlainNumber } from "./number-format";
+
 /** Compact token count for context-window labels: 950, 1.2k, 258k, 1M. */
 export function formatContextTokens(value: number): string {
   if (value >= 1_000_000) return `${trimDecimal(value / 1_000_000)}M`;
@@ -6,5 +8,5 @@ export function formatContextTokens(value: number): string {
 }
 
 function trimDecimal(value: number): string {
-  return value.toFixed(1).replace(/\.0$/, "");
+  return formatPlainNumber(Number(value.toFixed(1)));
 }

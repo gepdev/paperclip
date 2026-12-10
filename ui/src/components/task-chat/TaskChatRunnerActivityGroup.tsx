@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { MarkdownBody } from "@/components/MarkdownBody";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
+import { formatUsd } from "@/lib/number-format";
 import { useTaskChatExpansion } from "./expansion-state";
 import type { TaskChatActivityPhaseItem, TaskChatAutoReview } from "./task-chat-model";
 import { AutoApprovedBadge, AutoReviewDetail } from "./TaskChatAutoReview";
@@ -193,12 +194,12 @@ function presentation(item: Activity, active: boolean, taskLabel?: string): Acti
   const { used, size, inputTokens, outputTokens, costUsd } = item.usage;
   const usage = [
     size > 0
-      ? `${used.toLocaleString()}/${size.toLocaleString()} ctx`
+      ? `${formatNumber(used)}/${formatNumber(size)} ctx`
       : undefined,
     inputTokens != null || outputTokens != null
-      ? `↑${(inputTokens ?? 0).toLocaleString()} ↓${(outputTokens ?? 0).toLocaleString()}`
+      ? `↑${formatNumber(inputTokens ?? 0)} ↓${formatNumber(outputTokens ?? 0)}`
       : undefined,
-    costUsd != null ? `$${costUsd.toFixed(4)}` : undefined,
+    costUsd != null ? formatUsd(costUsd, 4) : undefined,
   ]
     .filter(Boolean)
     .join(" · ");

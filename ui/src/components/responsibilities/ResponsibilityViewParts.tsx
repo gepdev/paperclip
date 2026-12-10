@@ -36,7 +36,7 @@ import { RESPONSIBILITY_HEALTH_LABEL } from "@/lib/responsibilities";
 import { WORK_ITEM_KIND_LABEL, type WorkItem } from "@/lib/responsibility-views";
 import { Link } from "@/lib/router";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 import { healthStatusStyle } from "./ResponsibilityHealthBadge";
 import type { ResponsibilityPageActions } from "./ResponsibilityPageLayout";
 
@@ -245,7 +245,7 @@ function moreLine(moreSkills: number, moreArtifacts: number, artifactsCapped: bo
   const parts: string[] = [];
   if (moreSkills > 0) parts.push(`${moreSkills} more ${moreSkills === 1 ? "skill" : "skills"}`);
   if (moreArtifacts > 0) {
-    parts.push(artifactsCapped ? "many more artifacts" : `${moreArtifacts.toLocaleString("en-US")} more ${moreArtifacts === 1 ? "artifact" : "artifacts"}`);
+    parts.push(artifactsCapped ? "many more artifacts" : `${formatNumber(moreArtifacts)} more ${moreArtifacts === 1 ? "artifact" : "artifacts"}`);
   }
   if (parts.length === 0) return null;
   return `And ${parts.join(" and ")}.`;
@@ -274,7 +274,7 @@ function StripCard({ to, icon, title, kind }: { to: string; icon: ReactNode; tit
 function moreOf(count: number, one: string, many: string, capped = false): string | null {
   if (count <= 0) return null;
   if (capped) return `and many more ${many}`;
-  return `and ${count.toLocaleString("en-US")} more ${count === 1 ? one : many}`;
+  return `and ${formatNumber(count)} more ${count === 1 ? one : many}`;
 }
 
 function CardsSection({
@@ -296,7 +296,7 @@ function CardsSection({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2" data-card-list={kind}>
       <h2 id={headingId} className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
-        {title} <span className="text-xs font-normal tabular-nums text-muted-foreground">{count.toLocaleString("en-US")}</span>
+        {title} <span className="text-xs font-normal tabular-nums text-muted-foreground">{formatNumber(count)}</span>
       </h2>
       {count === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : (
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid={`responsibility-${kind}-cards`}>{children}</ul>

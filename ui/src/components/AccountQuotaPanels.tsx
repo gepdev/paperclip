@@ -4,6 +4,7 @@ import { QuotaBar } from "./QuotaBar";
 import { quotaUnavailableMessage } from "../lib/quota-refresh";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { cn } from "@/lib/utils";
+import { formatPlainNumber } from "@/lib/number-format";
 
 export function AccountQuotaPanels({
   accounts,
@@ -47,7 +48,7 @@ export function AccountQuotaPanels({
                 window.valueLabel ??
                 (window.usedPercent === null
                   ? "Usage not reported"
-                  : `${window.usedPercent}% used`)
+                  : `${formatPlainNumber(window.usedPercent)}% used`)
               }
               rightLabel={
                 window.resetsAt

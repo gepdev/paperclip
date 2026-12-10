@@ -10,6 +10,7 @@ import { invalidateAttentionRecordViews } from "../lib/attention-record-views";
 import { taskRetryNotStartedReason } from "../hooks/useTaskRetry";
 import { queryKeys } from "../lib/queryKeys";
 import { cn, formatCents } from "../lib/utils";
+import { amountInputFormatHint, amountInputValue, formatPlainNumber, parseAmountInput } from "../lib/number-format";
 import { DecisionCardFooter } from "./DecisionCardFooter";
 import { NeedsYouPanel, NeedsYouPanelNote, NeedsYouPanelRow } from "./coordinator/NeedsYouCardKit";
 import { Button } from "./ui/button";
@@ -150,11 +151,13 @@ export function FailedRunActions({
 }
 
 function centsInputValue(value: number) {
-  return (value / 100).toFixed(2);
+  return amountInputValue((value / 100).toFixed(2));
 }
 
 function parseDollarInput(value: string) {
-  const parsed = Number(value);
+  const plain = parseAmountInput(value);
+  if (plain === null) return null;
+  const parsed = Number(plain);
   if (!Number.isFinite(parsed) || parsed < 0) return null;
   return Math.round(parsed * 100);
 }
@@ -189,6 +192,9 @@ export function BudgetAlertActions({
   const [draft, setDraft] = useState(() => centsInputValue(Math.max(observed + 1000, limit + (isWarning ? 1000 : 0))));
   const amount = parseDollarInput(draft);
   const tooLow = amount !== null && amount <= observed;
+  // Only where the decimal sign is not a point: there a refused amount needs saying why.
+  const refused = amount === null && amountInputFormatHint()
+    ? <p className="text-xs text-destructive">Enter a valid non-negative dollar amount.{amountInputFormatHint()}</p> : null;
   const resolve = useMutation({
     mutationFn: (input: { action: "keep_paused" | "raise_budget_and_resume"; amount?: number }) =>
       budgetsApi.resolveIncident(companyId, item.subject.id, input),
@@ -232,7 +238,7 @@ export function BudgetAlertActions({
       <NeedsYouPanel>
         <div className="flex items-baseline justify-between gap-3">
           <span className="truncate text-(length:--text-compact) font-medium text-foreground">{`${formatCents(observed)} spent of ${formatCents(limit)}`}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{`${percent}% used`}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{`${formatPlainNumber(percent)}% used`}</span>
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(percent, 100)}>
           <div className={cn("h-full rounded-full", !isWarning || percent >= 100 ? "bg-destructive" : "bg-amber-500")} style={{ width: `${Math.min(percent, 100)}%` }} />
@@ -242,6 +248,7 @@ export function BudgetAlertActions({
         </NeedsYouPanelNote>
         {raising ? limitInput : null}
         {raising && tooLow ? <p className="text-xs text-destructive">The new limit must be more than the current spend.</p> : null}
+        {raising ? refused : null}
       </NeedsYouPanel>
       {footerContext}
       <DecisionCardFooter leading={leading}>
@@ -267,6 +274,7 @@ export function BudgetAlertActions({
       </p>
       {limitInput}
       {tooLow && <p className="text-xs text-destructive">The new limit must be more than the current spend.</p>}
+      {refused}
       <ActionsFooter leading={leading}>
         <Button
           type="button"

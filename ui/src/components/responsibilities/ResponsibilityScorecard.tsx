@@ -6,7 +6,7 @@ import { skillRoute } from "@/lib/company-skill-routes";
 import { describeMetricReading, describeStale } from "@/lib/responsibilities";
 import { responsibilityWorkCounts, type WorkCount } from "@/lib/responsibility-views";
 import { Link } from "@/lib/router";
-import { cn } from "@/lib/utils";
+import { cn, formatNumber } from "@/lib/utils";
 import { MetricMeter } from "./MetricGlance";
 import { ResponsibilityHealthBadge, StaleFlag } from "./ResponsibilityHealthBadge";
 import { ProposalsNotice, ResponsibilityViewHeader } from "./ResponsibilityViewParts";
@@ -111,7 +111,7 @@ export function ResponsibilityScorecard({ responsibility, now, notices, onReview
           </CompactCount>
           <CompactCount
             label="Artifacts"
-            value={artifactsTotal >= RESPONSIBILITY_ARTIFACT_COUNT_LIMIT ? `${RESPONSIBILITY_ARTIFACT_COUNT_LIMIT.toLocaleString("en-US")}+` : artifactsTotal.toLocaleString("en-US")}
+            value={artifactsTotal >= RESPONSIBILITY_ARTIFACT_COUNT_LIMIT ? `${formatNumber(RESPONSIBILITY_ARTIFACT_COUNT_LIMIT)}+` : formatNumber(artifactsTotal)}
           >
             {newest ? (
               <>
