@@ -8,6 +8,7 @@ import {
   drainRunExecutionFinalizersForShutdown,
   finalizeServerShutdown,
   finishServiceShutdown,
+  installCoordinatedShutdownSignalHandlers,
   loadWithoutCoordinatedShutdownSignalHooks,
   POST_DRAIN_SHUTDOWN_BUDGET_MS,
   runBoundedShutdownStep,
@@ -601,6 +602,31 @@ describe("createPostDrainShutdownBudget", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("installCoordinatedShutdownSignalHandlers", () => {
+  it("keeps a listener for a signal that arrives again during the shutdown", async () => {
+    const signalTarget = new EventEmitter();
+    const teardown = deferred();
+    const performShutdown = vi.fn(() => teardown.promise);
+    let running: Promise<void> | undefined;
+    const shutdown = vi.fn((_signal: "SIGINT" | "SIGTERM") => (running ??= performShutdown()));
+    installCoordinatedShutdownSignalHandlers(shutdown, signalTarget);
+
+    signalTarget.emit("SIGTERM");
+    // A process with no listener left for a signal ends on it at once.
+    expect(signalTarget.listenerCount("SIGTERM")).toBe(1);
+    expect(signalTarget.listenerCount("SIGINT")).toBe(1);
+
+    signalTarget.emit("SIGTERM");
+    signalTarget.emit("SIGINT");
+    expect(shutdown.mock.calls.map(([signal]) => signal)).toEqual(["SIGTERM", "SIGTERM", "SIGINT"]);
+    expect(performShutdown).toHaveBeenCalledOnce();
+    expect(signalTarget.listenerCount("SIGTERM")).toBe(1);
+
+    teardown.resolve();
+    await running;
   });
 });
 

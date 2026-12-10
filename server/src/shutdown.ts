@@ -363,6 +363,31 @@ export async function loadWithoutCoordinatedShutdownSignalHooks<T>(
   return loaded;
 }
 
+type ShutdownSignalSource = {
+  on(eventName: string, listener: (...args: any[]) => void): unknown;
+};
+
+/**
+ * Registers the server's SIGINT and SIGTERM handlers and keeps them registered
+ * for the whole shutdown. The same signal can arrive again while the ordered
+ * teardown runs: a launcher relays it after the process group already
+ * delivered it (tsx does when the child has not confirmed within 30 ms), an
+ * operator presses Ctrl-C twice, a supervisor repeats its stop. A one-shot
+ * handler is gone by then, the repeat finds no listener, and the process ends
+ * at once, before the database clients end and the embedded PostgreSQL stops.
+ * `shutdown` must be idempotent: a repeat gets the shutdown already running.
+ */
+export function installCoordinatedShutdownSignalHandlers(
+  shutdown: (signal: "SIGINT" | "SIGTERM") => unknown,
+  signalTarget: ShutdownSignalSource = process,
+) {
+  for (const signal of COORDINATED_SHUTDOWN_SIGNALS) {
+    signalTarget.on(signal, () => {
+      void shutdown(signal);
+    });
+  }
+}
+
 export async function coordinateHeartbeatSchedulerShutdown<
   TPreparation extends HotRestartShutdownPreparation,
 >(input: {

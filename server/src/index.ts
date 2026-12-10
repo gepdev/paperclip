@@ -229,6 +229,7 @@ import {
   createPreDrainShutdownBudget,
   drainRunExecutionFinalizersForShutdown,
   finalizeServerShutdown,
+  installCoordinatedShutdownSignalHandlers,
   loadWithoutCoordinatedShutdownSignalHooks,
   runBoundedShutdownStep,
 } from "./shutdown.js";
@@ -2474,12 +2475,7 @@ async function startServerWithDatabaseTeardown(
   const shutdown = (signal: "SIGINT" | "SIGTERM", exitProcess: boolean) =>
     shutdownPromise ??= performShutdown(signal, exitProcess);
 
-  process.once("SIGINT", () => {
-    void shutdown("SIGINT", true);
-  });
-  process.once("SIGTERM", () => {
-    void shutdown("SIGTERM", true);
-  });
+  installCoordinatedShutdownSignalHandlers((signal) => shutdown(signal, true));
 
   return {
     server,
