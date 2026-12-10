@@ -8,7 +8,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCompany } from "../context/CompanyContext";
 import { useDialogActions } from "../context/DialogContext";
 import { useSidebar } from "../context/SidebarContext";
-import { useTheme } from "../context/ThemeContext";
+import { THEME_OPTIONS, useTheme } from "../context/ThemeContext";
+import { THEME_ICONS } from "./ThemeSwitch";
 import { useToastActions } from "../context/ToastContext";
 import { issuesApi } from "../api/issues";
 import { authApi } from "../api/auth";
@@ -41,13 +42,11 @@ import {
   SquarePen,
   FileCode2,
   ListTodo,
-  Moon,
   Plus,
   RadioTower,
   Search,
   ShieldCheck,
   Square,
-  Sun,
 } from "lucide-react";
 import { Identity } from "./Identity";
 import { approvalLabel } from "./ApprovalPayload";
@@ -128,7 +127,7 @@ export function CommandPalette() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { pushToast } = useToastActions();
-  const { theme, toggleTheme } = useTheme();
+  const { themeName, setTheme } = useTheme();
   const location = useLocation();
   const { selectedCompanyId } = useCompany();
   const { openNewIssue, openNewAgent } = useDialogActions();
@@ -513,15 +512,21 @@ export function CommandPalette() {
             <ShieldCheck className="mr-2 h-4 w-4" />
             Approve…
           </CommandItem>
-          <CommandItem
-            onSelect={() => {
-              setOpen(false);
-              toggleTheme();
-            }}
-          >
-            {theme === "dark" ? <Sun className="mr-2 h-4 w-4" /> : <Moon className="mr-2 h-4 w-4" />}
-            {theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          </CommandItem>
+          {THEME_OPTIONS.filter((option) => option.value !== themeName).map((option) => {
+            const ThemeIcon = THEME_ICONS[option.value];
+            return (
+              <CommandItem
+                key={option.value}
+                onSelect={() => {
+                  setOpen(false);
+                  setTheme(option.value);
+                }}
+              >
+                <ThemeIcon className="mr-2 h-4 w-4" />
+                Switch to {option.label.toLowerCase()} theme
+              </CommandItem>
+            );
+          })}
         </CommandGroup>
 
         <CommandSeparator />

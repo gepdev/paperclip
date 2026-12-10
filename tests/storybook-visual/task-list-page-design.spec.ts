@@ -313,9 +313,10 @@ test("production organization switcher changes selection without leaking task fi
   await expect(rows(page)).toHaveCount(10);
 });
 
-test("production account menu fits profile, settings, Invite and theme actions", async ({ page }, testInfo) => {
+test("production account menu fits profile, settings and Invite actions, with the theme switch beside it", async ({ page }, testInfo) => {
   await openPage(page);
   const trigger = page.getByRole("button", { name: "Open account menu", exact: true });
+  await expect(page.getByRole("button", { name: /^Theme: (Light|Dark|Control room)$/ })).toBeVisible();
   await trigger.click();
   await expect(page.getByRole("link", { name: "View profile", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
@@ -323,11 +324,11 @@ test("production account menu fits profile, settings, Invite and theme actions",
   await expect(invite).toBeVisible();
   await expect(invite).toHaveAttribute("href", /\/company\/settings\/members\?tab=invites$/);
   await expect(page.getByRole("link", { name: "Documentation", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Switch to light mode", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Switch to (light|dark) mode$/ })).toHaveCount(0);
   const account = page.getByRole("dialog", { name: "Account", exact: true });
   await expect(account.locator('[data-slot="avatar-fallback"]')).toHaveText("R");
   const content = await account.evaluate(menu => {
-    const last = menu.querySelector('[data-flyout-options] > button:last-of-type')!;
+    const last = [...menu.querySelectorAll('[data-flyout-options] > :is(a, button)')].at(-1)!;
     return { bottomGap: menu.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom, minimumHeight: getComputedStyle(menu).minHeight };
   });
   expect(content.minimumHeight).toBe("0px");
