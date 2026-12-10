@@ -281,3 +281,20 @@ describe("IssueFiltersPopover Updated time filter", () => {
     }
   });
 });
+
+describe("IssueFiltersPopover icon-only trigger", () => {
+  it("has the name its tooltip shows, with the number of active filters", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const trigger = () => container.querySelector("button[title]")!;
+
+    act(() => root.render(<IssueFiltersPopover iconOnly state={defaultIssueFilterState} onChange={() => {}} activeFilterCount={0} />));
+    expect(trigger().getAttribute("aria-label")).toBe("Filter");
+
+    act(() => root.render(<IssueFiltersPopover iconOnly state={defaultIssueFilterState} onChange={() => {}} activeFilterCount={2} />));
+    expect(trigger().getAttribute("aria-label")).toBe("Filters: 2");
+    expect(trigger().getAttribute("title")).toBe("Filters: 2");
+
+    act(() => root.unmount());
+  });
+});
