@@ -21,19 +21,26 @@
         const key = "paperclip.theme";
         const darkThemeColor = "#18181b";
         const lightThemeColor = "#ffffff";
+        const controlRoomThemeColor = "#050809";
         try {
           const stored = window.localStorage.getItem(key);
           const prefersDark =
             typeof window.matchMedia === "function" &&
             window.matchMedia("(prefers-color-scheme: dark)").matches;
           const fallback = prefersDark ? "dark" : "light";
-          const theme = stored === "light" || stored === "dark" ? stored : fallback;
-          const isDark = theme === "dark";
+          // "control-room" is a dark theme with a class of its own. Only a
+          // stored choice selects it; the system setting never does.
+          const theme = stored === "light" || stored === "dark" || stored === "control-room" ? stored : fallback;
+          const isDark = theme !== "light";
           document.documentElement.classList.toggle("dark", isDark);
+          document.documentElement.classList.toggle("control-room", theme === "control-room");
           document.documentElement.style.colorScheme = isDark ? "dark" : "light";
           const themeColorMeta = document.querySelector('meta[name="theme-color"]');
           if (themeColorMeta) {
-            themeColorMeta.setAttribute("content", isDark ? darkThemeColor : lightThemeColor);
+            themeColorMeta.setAttribute(
+              "content",
+              theme === "control-room" ? controlRoomThemeColor : isDark ? darkThemeColor : lightThemeColor,
+            );
           }
         } catch {
           document.documentElement.classList.add("dark");

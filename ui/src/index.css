@@ -756,6 +756,84 @@
   --skill-mention-foreground: var(--color-violet-300);
 }
 
+/* ── Control room theme ────────────────────────────────────────────────────
+   A dark theme that only a person's choice turns on (ThemeContext; the system
+   setting picks between light and dark). The document carries .dark and
+   .control-room, so every dark rule and `dark:` variant still applies and this
+   block only replaces values: near-black surfaces with a blue cast, and the
+   light of the agent floor's grid (--agent-floor-grid) as the accent of focus
+   rings, the selected item, links and the primary button. Status hues are not
+   touched. The Coordinator workspace sets a palette on its own root, so the
+   same values are set there too. Contrast: body and muted text reach 4.5:1 on
+   every surface below, --input reaches 3:1 as the border of a control. */
+html.control-room,
+html.control-room .coordinator-workspace {
+  --background: oklch(0.13 0.008 225);
+  --background-alt: oklch(0.105 0.006 225);
+  --foreground: oklch(0.95 0.012 215);
+  --card: oklch(0.165 0.01 225);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.18 0.012 225);
+  --popover-foreground: var(--foreground);
+  --primary: var(--agent-floor-grid);
+  --primary-foreground: oklch(0.17 0.02 220);
+  --secondary: oklch(0.21 0.013 225);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.21 0.013 225);
+  --muted-highlight: color-mix(in oklab, var(--agent-floor-grid) 14%, var(--muted));
+  --muted-foreground: oklch(0.78 0.025 215);
+  --accent: color-mix(in oklab, var(--agent-floor-grid) 12%, var(--card));
+  --accent-foreground: var(--foreground);
+  --border: oklch(0.31 0.022 220);
+  --input: oklch(0.52 0.035 215);
+  --ring: var(--agent-floor-grid);
+  --scrollbar-thumb: oklch(0.36 0.025 220);
+  --scrollbar-thumb-hover: oklch(0.46 0.03 220);
+  --sidebar: oklch(0.15 0.009 225);
+  --primary-sidebar-background: var(--sidebar);
+  --design-sidebar-surface: var(--sidebar);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: color-mix(in oklab, var(--agent-floor-grid) 14%, var(--sidebar));
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --side-panel-fg: var(--foreground);
+  --bubble-agent: var(--background-alt);
+  --artifact-tile-hover: var(--card);
+  --artifact-pill: var(--muted-highlight);
+  --artifact-pill-hover: var(--muted-highlight);
+  --artifact-row: var(--muted);
+  --artifact-row-hover: var(--muted-highlight);
+  /* Controls drawn with their own border tokens follow --input. */
+  --design-page-control-border: var(--input);
+  --agent-detail-control-border: var(--input);
+  --agent-detail-switch-off: var(--input);
+  /* An agent's chip takes a wash of the agent gradient in place of grey. */
+  --agent-identity-chip-bg: linear-gradient(to right, color-mix(in oklab, var(--agent-2a) 22%, var(--card)), color-mix(in oklab, var(--agent-2b) 22%, var(--card)));
+  --agent-identity-chip-hover: linear-gradient(to right, color-mix(in oklab, var(--agent-2a) 32%, var(--card)), color-mix(in oklab, var(--agent-2b) 32%, var(--card)));
+}
+/* The dark theme writes these as values, not tokens. */
+html.control-room *::-webkit-scrollbar-track { background: var(--background); }
+html.control-room *::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); }
+html.control-room *::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+html.control-room .scrollbar-auto-hide:hover { scrollbar-color: var(--scrollbar-thumb) transparent; }
+html.control-room .scrollbar-auto-hide:hover::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb) !important; }
+html.control-room .scrollbar-auto-hide:hover::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover) !important; }
+/* A field that draws its edge with --border gets the edge of a control. */
+html.control-room :is(input, textarea, select).border-border:not(:focus-visible, [aria-invalid="true"]) { border-color: var(--input); }
+/* The toolbars and the "cta" button fill their primary action with
+   --foreground; here it takes the accent, like every button on --primary. */
+html.control-room :is(.design-page-toolbar .design-new-task, [data-canonical-toolbar] button:is([data-toolbar-primary], .design-new-task), [data-slot="button"][data-variant="cta"]) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+html.control-room :is(.design-page-toolbar .design-new-task, [data-canonical-toolbar] button:is([data-toolbar-primary], .design-new-task), [data-slot="button"][data-variant="cta"]):hover {
+  background: color-mix(in oklab, var(--primary) 90%, var(--background));
+  color: var(--primary-foreground);
+}
+
 .streamlined-task-detail-surface {
   --side-panel-bg: var(--streamlined-task-detail-bg);
   background-color: var(--streamlined-task-detail-bg);
@@ -2289,6 +2367,9 @@ html[data-spatial-transition="collapse"]::view-transition-old(spatial-morph) {
 .dark .paperclip-mdxeditor-content a:not(.paperclip-mention-chip):not(.paperclip-project-mention-chip) {
   color: color-mix(in oklab, var(--foreground) 80%, #58a6ff 20%);
 }
+.control-room .paperclip-mdxeditor-content a:not(.paperclip-mention-chip):not(.paperclip-project-mention-chip) {
+  color: var(--agent-floor-grid);
+}
 
 .paperclip-mdxeditor-content a.paperclip-mention-chip,
 .paperclip-mdxeditor-content a.paperclip-project-mention-chip {
@@ -2835,6 +2916,10 @@ a.paperclip-mention-chip[data-mention-kind="agent"]::before {
 
 .dark .paperclip-markdown a {
   color: color-mix(in oklab, var(--foreground) 80%, #58a6ff 20%);
+}
+/* Control room theme: links in the accent, at the dark rule's own weight. */
+.control-room .paperclip-markdown a {
+  color: var(--agent-floor-grid);
 }
 
 .dark .paperclip-markdown.paperclip-markdown-on-accent :where(a, a:visited) {
