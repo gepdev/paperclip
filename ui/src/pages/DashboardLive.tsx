@@ -1,12 +1,10 @@
 import { useEffect } from "react";
 import { ArrowLeft, RadioTower } from "lucide-react";
 import { Link } from "@/lib/router";
-import { ActiveAgentsPanel } from "../components/ActiveAgentsPanel";
 import { EmptyState } from "../components/EmptyState";
+import { RUN_WALL_RUN_LIMIT, RunWall } from "../components/RunWall";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useCompany } from "../context/CompanyContext";
-
-const DASHBOARD_LIVE_RUN_LIMIT = 50;
 
 export function DashboardLive() {
   const { selectedCompanyId, companies } = useCompany();
@@ -41,22 +39,13 @@ export function DashboardLive() {
           </Link>
           <h1 className="mt-2 text-2xl font-semibold tracking-normal text-foreground">Live agent runs</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Active runs first, followed by the most recent completed runs.
+            Runs in progress with their live output, followed by the most recent finished runs.
           </p>
         </div>
-        <div className="text-sm text-muted-foreground">Showing up to {DASHBOARD_LIVE_RUN_LIMIT}</div>
+        <div className="text-sm text-muted-foreground">Showing up to {RUN_WALL_RUN_LIMIT}</div>
       </div>
 
-      <ActiveAgentsPanel
-        companyId={selectedCompanyId}
-        title="Active / recent"
-        minRunCount={DASHBOARD_LIVE_RUN_LIMIT}
-        fetchLimit={DASHBOARD_LIVE_RUN_LIMIT}
-        cardLimit={DASHBOARD_LIVE_RUN_LIMIT}
-        emptyMessage="No active or recent agent runs."
-        queryScope="dashboard-live"
-        showMoreLink={false}
-      />
+      <RunWall companyId={selectedCompanyId} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
-import { memo, useMemo, type MouseEvent } from "react";
+import { memo, useMemo, type MouseEvent, type ReactNode } from "react";
 import { Link } from "@/lib/router";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { Issue } from "@paperclipai/shared";
@@ -175,7 +175,9 @@ export const AgentRunCard = memo(function AgentRunCard({
   transcript = EMPTY_TRANSCRIPT,
   hasOutput = false,
   showTranscript = false,
+  followOutput = false,
   issueLoadFailed = false,
+  actions,
   className,
 }: {
   companyId: string;
@@ -184,13 +186,17 @@ export const AgentRunCard = memo(function AgentRunCard({
   transcript?: TranscriptEntry[];
   hasOutput?: boolean;
   showTranscript?: boolean;
+  /** Keeps the newest output in view while the transcript grows, until the person scrolls up. */
+  followOutput?: boolean;
   issueLoadFailed?: boolean;
+  /** Controls for this run (stop, retry), shown next to its time. */
+  actions?: ReactNode;
   className?: string;
 }) {
   const statusLabel = runStatusLabels[run.status] ?? run.status.replace(/[_-]/g, " ");
   const runUrl = `/agents/${run.agentId}/runs/${run.id}`;
   const timestamp = run.finishedAt
-    ? `Finished ${relativeTime(run.finishedAt)}`
+    ? `${statusLabel} ${relativeTime(run.finishedAt)}`
     : run.startedAt ? `Started ${relativeTime(run.startedAt)}` : `Queued ${relativeTime(run.createdAt)}`;
   const taskStatus = issue?.status === "in_review" && issue.externalConversationState === "waiting" ? "idle" : issue?.status ?? "backlog";
   const taskTitle = issue?.title ?? (issueLoadFailed ? "Task unavailable" : "Loading task…");
@@ -243,22 +249,27 @@ export const AgentRunCard = memo(function AgentRunCard({
             <span className="truncate">{run.invocationSource === "timer" ? "Scheduled heartbeat" : "No linked task"}</span>
           </Link>
         )}
-        <time
-          dateTime={run.finishedAt ?? run.startedAt ?? run.createdAt}
-          className="text-right font-sans text-xs text-muted-foreground/70"
-        >
-          {timestamp}
-        </time>
+        <div className={cn("flex items-center justify-between gap-2", actions !== undefined && "min-h-6")}>
+          <div className="flex min-w-0 items-center gap-1">{actions}</div>
+          <time
+            dateTime={run.finishedAt ?? run.startedAt ?? run.createdAt}
+            className="shrink-0 text-right font-sans text-xs text-muted-foreground/70"
+          >
+            {timestamp}
+          </time>
+        </div>
       </div>
 
       {showTranscript && (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <RunChatSurface
-            run={run}
-            transcript={transcript}
-            hasOutput={hasOutput}
-            companyId={companyId}
-          />
+        <div className={cn("min-h-0 flex-1 overflow-y-auto p-3", followOutput && "flex flex-col-reverse")}>
+          <div>
+            <RunChatSurface
+              run={run}
+              transcript={transcript}
+              hasOutput={hasOutput}
+              companyId={companyId}
+            />
+          </div>
         </div>
       )}
     </div>

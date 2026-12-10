@@ -6630,3 +6630,11 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   .unblock-map-edges path, .unblock-map-node { transition: none; }
   .unblock-map-edges path.unblock-map-edge-freed, .unblock-map-node[data-freed="true"]::after { animation: none; }
 }
+
+/* ── Run wall: the runs in progress as tiles with their live transcripts ───
+   As many columns as fit with a tile wide enough to read a transcript in. */
+.run-wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--sz-360px)), 1fr));
+  gap: calc(var(--spacing) * 4);
+}
