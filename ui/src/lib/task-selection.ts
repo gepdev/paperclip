@@ -48,6 +48,20 @@ export function taskSelectionState(selected: ReadonlySet<string>, rowIds: readon
 export const BULK_TASK_STATUSES = ["backlog", "todo", "in_review", "done"] as const;
 export type BulkTaskStatus = (typeof BULK_TASK_STATUSES)[number];
 
+/** A bulk change of more tasks than this asks first: one click should not change a whole list or start that many runs. */
+export const BULK_TASK_CONFIRM_ABOVE = 10;
+export const bulkTaskChangeNeedsConfirmation = (count: number) => count > BULK_TASK_CONFIRM_ABOVE;
+
+/** The words of that question. `status` and `assignee` are the labels the person chose from. */
+export function bulkTaskConfirmation(count: number, change: { status: string } | { assignee: string; agent: boolean }): { title: string; description: string; confirm: string } {
+  if ("status" in change) return { title: `Set ${count} tasks to ${change.status}?`, description: "Every selected task is changed. A bulk change has no undo.", confirm: "Set status" };
+  return {
+    title: `Assign ${count} tasks to ${change.assignee}?`,
+    description: `${change.agent ? "Each assigned task can start a run of this agent. " : ""}Tasks with a run in progress are skipped. A bulk change has no undo.`,
+    confirm: "Assign",
+  };
+}
+
 export interface BulkTaskResult {
   changed: string[];
   failed: string[];

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  BULK_TASK_CONFIRM_ABOVE,
   BULK_TASK_STATUSES,
+  bulkTaskChangeNeedsConfirmation,
+  bulkTaskConfirmation,
   bulkTaskResultMessage,
   currentTaskSelection,
   emptyTaskSelection,
@@ -49,6 +52,28 @@ describe("task selection", () => {
 describe("bulk task changes", () => {
   it("offers only the statuses a task can take without more input", () => {
     expect(BULK_TASK_STATUSES).toEqual(["backlog", "todo", "in_review", "done"]);
+  });
+
+  it("asks first only for a change of more than ten tasks", () => {
+    expect(BULK_TASK_CONFIRM_ABOVE).toBe(10);
+    expect(bulkTaskChangeNeedsConfirmation(1)).toBe(false);
+    expect(bulkTaskChangeNeedsConfirmation(10)).toBe(false);
+    expect(bulkTaskChangeNeedsConfirmation(11)).toBe(true);
+    expect(bulkTaskChangeNeedsConfirmation(200)).toBe(true);
+  });
+
+  it("names the count and the change in the question, and says that an agent can start a run per task", () => {
+    expect(bulkTaskConfirmation(37, { status: "Done" })).toEqual({
+      title: "Set 37 tasks to Done?", description: "Every selected task is changed. A bulk change has no undo.", confirm: "Set status",
+    });
+    expect(bulkTaskConfirmation(37, { assignee: "Plum Picker", agent: true })).toEqual({
+      title: "Assign 37 tasks to Plum Picker?",
+      description: "Each assigned task can start a run of this agent. Tasks with a run in progress are skipped. A bulk change has no undo.",
+      confirm: "Assign",
+    });
+    expect(bulkTaskConfirmation(11, { assignee: "Quince Keeper", agent: false })).toEqual({
+      title: "Assign 11 tasks to Quince Keeper?", description: "Tasks with a run in progress are skipped. A bulk change has no undo.", confirm: "Assign",
+    });
   });
 
   it("changes each task once, a few at a time, and reports them in the order given", async () => {

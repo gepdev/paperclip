@@ -85,4 +85,58 @@ describe("bulk actions on selected tasks", () => {
     await choose("Assign to", "Quince Keeper");
     expect(vi.mocked(issuesApi.update).mock.calls[0]).toEqual(["a", { assigneeAgentId: null, assigneeUserId: "quince" }]);
   });
+
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => `task-${index}`);
+  const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+  const dialogButton = (name: string) => [...dialog()!.querySelectorAll("button")].find(element => element.textContent === name)!;
+
+  it("changes ten tasks without asking", async () => {
+    await render(ids(10));
+    await choose("Set status", "Done");
+    expect(dialog()).toBeNull();
+    expect(issuesApi.update).toHaveBeenCalledTimes(10);
+  });
+
+  it("asks before changing eleven tasks, and Cancel sends no request and keeps the selection", async () => {
+    await render(ids(11));
+    await choose("Set status", "Done");
+    expect(dialog()!.querySelector("h2")?.textContent).toBe("Set 11 tasks to Done?");
+    expect(dialog()!.textContent).toContain("Every selected task is changed. A bulk change has no undo.");
+    expect([...dialog()!.querySelectorAll("button")].map(element => element.textContent)).toEqual(["Cancel", "Set status"]);
+    expect(document.activeElement).toBe(dialogButton("Cancel"));
+    expect(issuesApi.update).not.toHaveBeenCalled();
+
+    await act(async () => dialogButton("Cancel").click());
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(issuesApi.update).not.toHaveBeenCalled();
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(pushToast).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("11 selected");
+
+    await choose("Set status", "Done");
+    await act(async () => dialogButton("Set status").click());
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(vi.mocked(issuesApi.update).mock.calls.map(([id, data]) => [id, data])).toEqual(ids(11).map(id => [id, { status: "done" }]));
+    expect(pushToast).toHaveBeenCalledExactlyOnceWith({ title: "11 tasks changed", tone: "success" });
+  });
+
+  it("says before a bulk assignment that each task can start a run of the agent, and not for a person", async () => {
+    await render(ids(11));
+    await choose("Assign to", "Plum Picker");
+    expect(dialog()!.querySelector("h2")?.textContent).toBe("Assign 11 tasks to Plum Picker?");
+    expect(dialog()!.textContent).toContain("Each assigned task can start a run of this agent.");
+    await act(async () => dialogButton("Cancel").click());
+    await flush();
+    expect(issuesApi.update).not.toHaveBeenCalled();
+
+    await choose("Assign to", "Quince Keeper");
+    expect(dialog()!.querySelector("h2")?.textContent).toBe("Assign 11 tasks to Quince Keeper?");
+    expect(dialog()!.textContent).not.toContain("can start a run");
+    await act(async () => dialogButton("Assign").click());
+    await flush();
+    expect(issuesApi.update).toHaveBeenCalledTimes(11);
+    expect(vi.mocked(issuesApi.update).mock.calls[0]).toEqual(["task-0", { assigneeAgentId: null, assigneeUserId: "quince" }]);
+  });
 });
