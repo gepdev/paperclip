@@ -15,6 +15,23 @@ export const DEFAULT_BACKUP_RETENTION: BackupRetentionPolicy = {
   monthlyMonths: 1,
 };
 
+/** Number format of the board's own figures: a BCP 47 language tag. */
+export const DEFAULT_NUMBER_FORMAT_LOCALE = "en-US";
+
+/**
+ * The canonical form of a number-format tag, or null when `Intl.NumberFormat`
+ * has no such locale. A well-formed tag it does not know would format in the
+ * language of whichever machine reads it, so it is refused, not stored.
+ */
+export function resolveNumberFormatLocale(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    return Intl.NumberFormat.supportedLocalesOf(value.trim())[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Instance-wide execution policy.
  *
@@ -37,6 +54,8 @@ export interface InstanceGeneralSettings {
    * Kubernetes sandbox provider and denies local/ssh execution.
    */
   executionMode?: InstanceExecutionMode;
+  /** How the board writes amounts, counts and percentages, e.g. `it-IT` for 1.234,56. */
+  numberFormatLocale: string;
 }
 
 export interface InstanceExperimentalSettings {

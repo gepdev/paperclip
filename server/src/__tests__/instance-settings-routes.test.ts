@@ -591,6 +591,26 @@ describe("instance settings routes", () => {
     expect(mockLogActivity).toHaveBeenCalledTimes(2);
   });
 
+  it("refuses a number format Intl.NumberFormat cannot format and saves a valid one in its canonical form", async () => {
+    const app = await createApp(localAdminActor());
+
+    const refused = await request(app)
+      .patch("/api/instance/settings/general")
+      .send({ numberFormatLocale: "italian" });
+    expect(refused.status).toBe(400);
+    expect(refused.body.details[0]).toMatchObject({
+      path: ["numberFormatLocale"],
+      message: "numberFormatLocale must be a language tag that Intl.NumberFormat supports, such as en-US or it-IT",
+    });
+    expect(mockInstanceSettingsService.updateGeneral).not.toHaveBeenCalled();
+
+    const saved = await request(app)
+      .patch("/api/instance/settings/general")
+      .send({ numberFormatLocale: "it-it" });
+    expect(saved.status).toBe(200);
+    expect(mockInstanceSettingsService.updateGeneral).toHaveBeenCalledWith({ numberFormatLocale: "it-IT" });
+  });
+
   describe("telemetry setting", () => {
     const on = { enabled: true, active: true, lockedOffBy: null, editable: true };
     const off = { enabled: false, active: false, lockedOffBy: null, editable: true };

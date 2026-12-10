@@ -7,7 +7,28 @@ import {
   normalizeExperimentalSettings,
   resolveWorktreeRunExecutionActivationState,
 } from "../services/instance-settings.js";
+import { instanceSettingsService } from "../services/instance-settings.js";
 import type { ManagedInstanceConfig } from "../services/managed-config.js";
+import type { Db } from "@paperclipai/db";
+
+/** One settings row whose `general` JSON the service reads and writes; mirrors the stub in instance-settings-operator-defaults.test.ts. */
+function settingsDb(general: Record<string, unknown>) {
+  const row: Record<string, unknown> = {
+    id: "row-1", singletonKey: "default", defaultEnvironmentId: null, general, experimental: {},
+    createdAt: new Date("2026-06-20T00:00:00.000Z"), updatedAt: new Date("2026-06-20T00:00:00.000Z"),
+  };
+  const db = {
+    select: () => ({ from: () => ({ where: () => Promise.resolve([row]) }) }),
+    insert: () => { throw new Error("unexpected insert in test"); },
+    update: () => ({
+      set: (values: Record<string, unknown>) => {
+        Object.assign(row, values);
+        return { where: () => ({ returning: () => Promise.resolve([row]) }) };
+      },
+    }),
+  } as unknown as Db;
+  return { db, row };
+}
 
 describe("instance settings service", () => {
   it("retains the legacy composer preference through saved and unrelated settings updates", () => {
@@ -528,6 +549,23 @@ describe("instance settings service", () => {
       reason: "not_worktree_runtime",
     });
     expect(getExperimental).not.toHaveBeenCalled();
+  });
+
+  it("writes en-US as the number format until the instance chooses one, and keeps the choice in the general JSON", async () => {
+    const { db, row } = settingsDb({ censorUsernameInLogs: true });
+    const svc = instanceSettingsService(db, { runtimeEnv: {} });
+    expect((await svc.getGeneral()).numberFormatLocale).toBe("en-US");
+
+    const updated = await svc.updateGeneral({ numberFormatLocale: "it-IT" });
+    expect(updated.general.numberFormatLocale).toBe("it-IT");
+    expect(row.general).toMatchObject({ numberFormatLocale: "it-IT", censorUsernameInLogs: true });
+    expect((await instanceSettingsService(db, { runtimeEnv: {} }).getGeneral()).numberFormatLocale).toBe("it-IT");
+
+    // A later write of another field keeps it; a build without the field reads the row with it stripped.
+    await svc.updateGeneral({ censorUsernameInLogs: false });
+    expect(row.general).toMatchObject({ numberFormatLocale: "it-IT", censorUsernameInLogs: false });
+    await svc.updateGeneral({ numberFormatLocale: "en-US" });
+    expect((await svc.getGeneral()).numberFormatLocale).toBe("en-US");
   });
 
 });

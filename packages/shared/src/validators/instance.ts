@@ -5,6 +5,8 @@ import {
   WEEKLY_RETENTION_PRESETS,
   MONTHLY_RETENTION_PRESETS,
   DEFAULT_BACKUP_RETENTION,
+  DEFAULT_NUMBER_FORMAT_LOCALE,
+  resolveNumberFormatLocale,
 } from "../types/instance.js";
 import { feedbackDataSharingPreferenceSchema } from "./feedback.js";
 import { shapeWithoutDefaults } from "./partial.js";
@@ -31,6 +33,13 @@ export const instanceGeneralSettingsSchema = z.object({
   // Execution policy. Absent/"any" = unrestricted; "kubernetes" forces the
   // Kubernetes sandbox provider and denies local/ssh execution (cloud_tenant).
   executionMode: z.enum(["kubernetes", "any"]).optional(),
+  // Stored in its canonical form ("it-it" becomes "it-IT").
+  numberFormatLocale: z.string()
+    .refine((tag) => resolveNumberFormatLocale(tag) !== null, {
+      message: "numberFormatLocale must be a language tag that Intl.NumberFormat supports, such as en-US or it-IT",
+    })
+    .transform((tag) => resolveNumberFormatLocale(tag) ?? DEFAULT_NUMBER_FORMAT_LOCALE)
+    .default(DEFAULT_NUMBER_FORMAT_LOCALE),
 }).strict();
 
 export const patchInstanceGeneralSettingsSchema = z

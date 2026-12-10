@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   instanceExperimentalSettingsSchema,
+  instanceGeneralSettingsSchema,
   patchInstanceExperimentalSettingsSchema,
+  patchInstanceGeneralSettingsSchema,
   instanceExperimentalSettingsWithManagedSchema,
 } from "./instance.js";
+import { resolveNumberFormatLocale } from "../types/instance.js";
 
 describe("instance experimental settings validators", () => {
   it("defaults legacy composer submission off and accepts only explicit boolean patches", () => {
@@ -220,5 +223,35 @@ describe("instance experimental settings validators", () => {
     ).toEqual({
       enableApps: true,
     });
+  });
+});
+
+describe("instance number format validator", () => {
+  it("defaults to en-US and leaves an absent key out of a patch", () => {
+    expect(instanceGeneralSettingsSchema.parse({}).numberFormatLocale).toBe("en-US");
+    expect(patchInstanceGeneralSettingsSchema.parse({})).not.toHaveProperty("numberFormatLocale");
+    expect(patchInstanceGeneralSettingsSchema.parse({ censorUsernameInLogs: true })).toEqual({ censorUsernameInLogs: true });
+  });
+
+  it("accepts a language tag and stores its canonical form", () => {
+    for (const tag of ["en-US", "it-IT", "de-DE", "fr-CH", "de"]) {
+      expect(patchInstanceGeneralSettingsSchema.parse({ numberFormatLocale: tag })).toEqual({ numberFormatLocale: tag });
+    }
+    expect(patchInstanceGeneralSettingsSchema.parse({ numberFormatLocale: "it-it" })).toEqual({ numberFormatLocale: "it-IT" });
+    expect(instanceGeneralSettingsSchema.parse({ numberFormatLocale: " DE-de " }).numberFormatLocale).toBe("de-DE");
+  });
+
+  it("refuses what Intl.NumberFormat cannot format, with a message that says what is expected", () => {
+    // "zz-ZZ" is well formed, and Intl would format it in the language of the machine.
+    for (const tag of ["italian", "it_IT", "zz-ZZ", "", "1.234,56", 42, null]) {
+      const result = patchInstanceGeneralSettingsSchema.safeParse({ numberFormatLocale: tag });
+      expect(result.success).toBe(false);
+      expect(resolveNumberFormatLocale(tag)).toBeNull();
+    }
+    const refused = patchInstanceGeneralSettingsSchema.safeParse({ numberFormatLocale: "italian" });
+    expect(refused.error?.issues[0]?.message).toBe(
+      "numberFormatLocale must be a language tag that Intl.NumberFormat supports, such as en-US or it-IT",
+    );
+    expect(refused.error?.issues[0]?.path).toEqual(["numberFormatLocale"]);
   });
 });
