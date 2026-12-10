@@ -35,6 +35,59 @@ function safeJsonParse(text: string): unknown {
   }
 }
 
+/** Lines of one edit's patch kept in the transcript; the file header carries the full counts. */
+const EDIT_DIFF_LINE_LIMIT = 400;
+
+/**
+ * The patch the CLI reports with the result of an Edit or Write
+ * (`tool_use_result`), as diff entries addressed to that call. A new file has
+ * no patch: its content is the addition.
+ */
+function editResultDiffEntries(result: unknown, toolUseId: string, ts: string): TranscriptEntry[] {
+  const rec = asRecord(result);
+  const path = rec && typeof rec.filePath === "string" ? rec.filePath : "";
+  if (!rec || !path) return [];
+  const lines: Array<{ changeType: "hunk" | "add" | "remove" | "context"; text: string }> = [];
+  for (const raw of Array.isArray(rec.structuredPatch) ? rec.structuredPatch : []) {
+    const hunk = asRecord(raw);
+    if (!hunk || !Array.isArray(hunk.lines)) continue;
+    lines.push({
+      changeType: "hunk",
+      text: `@@ -${asNumber(hunk.oldStart)},${asNumber(hunk.oldLines)} +${asNumber(hunk.newStart)},${asNumber(hunk.newLines)} @@`,
+    });
+    for (const line of hunk.lines) {
+      // "\ No newline at end of file" is a note about the patch, not a line of it.
+      if (typeof line !== "string" || line.startsWith("\\")) continue;
+      lines.push({
+        changeType: line.startsWith("+") ? "add" : line.startsWith("-") ? "remove" : "context",
+        text: line.slice(1),
+      });
+    }
+  }
+  if (lines.length === 0 && rec.type === "create" && typeof rec.content === "string" && rec.content) {
+    const added = (rec.content.endsWith("\n") ? rec.content.slice(0, -1) : rec.content).split("\n");
+    lines.push({ changeType: "hunk", text: `@@ -0,0 +1,${added.length} @@` });
+    for (const text of added) lines.push({ changeType: "add", text });
+  }
+  if (lines.length === 0) return [];
+  const entries: TranscriptEntry[] = [{
+    kind: "diff",
+    ts,
+    changeType: "file_header",
+    text: path,
+    toolUseId,
+    additions: lines.filter((line) => line.changeType === "add").length,
+    deletions: lines.filter((line) => line.changeType === "remove").length,
+  }];
+  for (const line of lines.slice(0, EDIT_DIFF_LINE_LIMIT)) {
+    entries.push({ kind: "diff", ts, changeType: line.changeType, text: line.text, toolUseId });
+  }
+  if (lines.length > EDIT_DIFF_LINE_LIMIT) {
+    entries.push({ kind: "diff", ts, changeType: "truncation", text: "Diff shortened for display.", toolUseId });
+  }
+  return entries;
+}
+
 export function parseClaudeStdoutLine(line: string, ts: string): TranscriptEntry[] {
   const parsed = asRecord(safeJsonParse(line));
   if (!parsed) {
@@ -116,6 +169,11 @@ export function parseClaudeStdoutLine(line: string, ts: string): TranscriptEntry
         }
         entries.push({ kind: "tool_result", ts, toolUseId, content: text, isError });
       }
+    }
+    // The CLI sends one result per `user` event, with its patch beside it.
+    const results = entries.filter((entry) => entry.kind === "tool_result");
+    if (results.length === 1 && !results[0].isError && results[0].toolUseId) {
+      entries.push(...editResultDiffEntries(parsed.tool_use_result, results[0].toolUseId, ts));
     }
     if (entries.length > 0) return entries;
     // fall through to stdout for user messages without recognized blocks
