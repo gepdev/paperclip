@@ -43,6 +43,7 @@ import {
   ListTodo,
   Moon,
   Plus,
+  RadioTower,
   Search,
   ShieldCheck,
   Square,
@@ -499,6 +500,10 @@ export function CommandPalette() {
           <CommandItem onSelect={() => go("/projects")}>
             <Plus className="mr-2 h-4 w-4" />
             Create new project
+          </CommandItem>
+          <CommandItem onSelect={() => go("/dashboard/live")} keywords={["run wall", "transcripts"]}>
+            <RadioTower className="mr-2 h-4 w-4" />
+            Watch live runs
           </CommandItem>
           <CommandItem onSelect={() => openPage("stop-run")}>
             <Square className="mr-2 h-4 w-4" />
