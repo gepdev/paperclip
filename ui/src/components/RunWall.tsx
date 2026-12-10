@@ -202,7 +202,7 @@ function RunWallTile({
   if (hasOutputForRun(run.id)) shown.current.hasOutput = true;
 
   return (
-    <div ref={tileRef} data-wall-run={run.id} className={cn("min-w-0", !run.redacted && "h-(--sz-320px)")}>
+    <div ref={tileRef} data-wall-run={run.id} className={cn("min-w-0", !run.redacted && "h-(--run-wall-tile-height)")}>
       <AgentRunCard
         companyId={companyId}
         run={run}

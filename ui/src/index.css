@@ -6718,8 +6718,29 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 
 /* ── Run wall: the runs in progress as tiles with their live transcripts ───
    As many columns as fit with a tile wide enough to read a transcript in. */
+:root {
+  /* The height of a run card that shows its transcript, on the wall and elsewhere. */
+  --run-wall-tile-height: var(--sz-320px);
+}
 .run-wall-grid {
+  --run-wall-tile-width: var(--sz-360px);
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--sz-360px)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--run-wall-tile-width)), 1fr));
   gap: calc(var(--spacing) * 4);
+}
+
+/* ── Mission control: the wall alone on a screen ───────────────────────────
+   Wider tiles, and two rows of them fill the height under the page's head. */
+.mission-control .run-wall-grid {
+  --run-wall-tile-width: var(--sz-480px);
+  --run-wall-tile-height: max(var(--sz-320px), calc((100dvh - var(--spacing) * 48) / 2));
+}
+.mission-control-figure {
+  animation: mission-control-figure-tick var(--motion-count-tween) var(--motion-ease-out);
+}
+@keyframes mission-control-figure-tick {
+  from { opacity: 0.35; transform: translateY(calc(var(--spacing) * -1)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mission-control-figure { animation: none; }
 }

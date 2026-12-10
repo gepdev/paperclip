@@ -207,7 +207,7 @@ export const AgentRunCard = memo(function AgentRunCard({
   return (
     <div className={cn(
       "dashboard-agent-card flex min-w-0 flex-col overflow-hidden rounded-xl border",
-      showTranscript && "h-(--sz-320px)",
+      showTranscript && "h-(--run-wall-tile-height)",
       run.status === "running"
         ? "border-(--dashboard-run-border) bg-(--dashboard-run-background) shadow-(--shadow-extract-1)"
         : "border-border bg-background/70",
