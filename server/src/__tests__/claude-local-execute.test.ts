@@ -77,6 +77,7 @@ const payload = {
   paperclipApiUrl: process.env.PAPERCLIP_API_URL || null,
   paperclipApiKey: process.env.PAPERCLIP_API_KEY || null,
   paperclipApiBridgeMode: process.env.PAPERCLIP_API_BRIDGE_MODE || null,
+  disableNonessentialTraffic: process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC ?? null,
 };
 if (capturePath) {
   fs.writeFileSync(capturePath, JSON.stringify(payload), "utf8");
@@ -207,6 +208,7 @@ type CapturePayload = {
   paperclipApiUrl?: string | null;
   paperclipApiKey?: string | null;
   paperclipApiBridgeMode?: string | null;
+  disableNonessentialTraffic?: string | null;
   appendedSystemPromptFilePath?: string | null;
   appendedSystemPromptFileContents?: string | null;
 };
@@ -675,6 +677,37 @@ describe("claude execute", () => {
       expect((await run("run-env-key", { ANTHROPIC_API_KEY: "sk-test" })).billingType).toBe("api");
     } finally {
       if (previousKey !== undefined) process.env.ANTHROPIC_API_KEY = previousKey;
+      restore();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("starts the CLI without its non-essential traffic unless the configured environment says otherwise", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-claude-exec-traffic-"));
+    const { workspace, commandPath, capturePath, restore } = await setupExecuteEnv(root);
+    const previous = process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
+    delete process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
+    const run = async (runId: string, env: Record<string, string>) => {
+      await execute({
+        runId,
+        agent: { id: "agent-1", companyId: "co-1", name: "Test", adapterType: "claude_local", adapterConfig: { engine: "cli" } },
+        runtime: { sessionId: null, sessionParams: null, sessionDisplayId: null, taskKey: null },
+        config: { engine: "cli", command: commandPath, cwd: workspace, env: { PAPERCLIP_TEST_CAPTURE_PATH: capturePath, ...env }, promptTemplate: "Do work." },
+        context: {},
+        authToken: "tok",
+        onLog: async () => {},
+        onMeta: async () => {},
+      });
+      return (JSON.parse(await fs.readFile(capturePath, "utf8")) as CapturePayload).disableNonessentialTraffic;
+    };
+    try {
+      expect(await run("run-default", {})).toBe("1");
+      expect(await run("run-configured", { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "0" })).toBe("0");
+      process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "0";
+      expect(await run("run-server-setting", {})).toBe("0");
+    } finally {
+      if (previous === undefined) delete process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
+      else process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = previous;
       restore();
       await fs.rm(root, { recursive: true, force: true });
     }

@@ -492,6 +492,9 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     extraArgs,
   } = runtimeConfig;
   Object.assign(env, claudeSandboxPermissionEnv({ dangerouslySkipPermissions, targetIsSandbox: executionTargetIsSandbox }));
+  // A run needs the model only. The CLI's own usage telemetry, error reports and update check go to
+  // other hosts. The agent's configured environment, or the server's, can set the switch itself.
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC ??= process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC ?? "1";
   if (ctx.observability) applyObservabilityEnvironment(env, ctx.observability);
   let loggedEnv = buildInvocationEnvForLogs(env, {
     runtimeEnv: initialLoggedEnv,
