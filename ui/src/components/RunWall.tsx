@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Square } from "lucide-react";
 import type { TranscriptEntry } from "../adapters";
 import { heartbeatsApi, type LiveRunForIssue } from "../api/heartbeats";
 import { issuesApi } from "../api/issues";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
+import { canStopRun, useStopRun } from "../hooks/useStopRun";
 import { usePageVisibility } from "../lib/page-visibility";
 import { queryKeys } from "../lib/queryKeys";
 import { isLiveRun, nextWallSlots, type WallSlot } from "../lib/run-wall";
@@ -202,7 +204,11 @@ function RunWallTile({
         hasOutput={shown.current.hasOutput}
         showTranscript={seen && !run.redacted}
         followOutput
-        actions={run.redacted ? <span className="text-xs text-muted-foreground">You cannot open this run.</span> : null}
+        actions={
+          run.redacted ? <span className="text-xs text-muted-foreground">You cannot open this run.</span>
+          : !ended && canStopRun(run) ? <StopRunButton companyId={companyId} run={run} />
+          : null
+        }
       />
     </div>
   );
@@ -217,5 +223,43 @@ function RecentRunCard({ companyId, run }: { companyId: string; run: LiveRunForI
       issue={issue.data}
       issueLoadFailed={issue.isError}
     />
+  );
+}
+
+/**
+ * Stop takes two clicks, like the two steps of "Stop a run…" in the command
+ * palette: on a wall of tiles one stray click must not cut an agent's work.
+ */
+function StopRunButton({ companyId, run }: { companyId: string; run: LiveRunForIssue }) {
+  const stopRun = useStopRun(companyId);
+  const [armed, setArmed] = useState(false);
+  if (stopRun.isPending || stopRun.isSuccess) {
+    return <Button variant="ghost" size="xs" className="text-destructive" disabled>Stopping…</Button>;
+  }
+  if (!armed) {
+    return (
+      <Button variant="ghost" size="xs" className="text-destructive hover:text-destructive" onClick={() => setArmed(true)}>
+        <Square className="fill-current" />
+        Stop
+      </Button>
+    );
+  }
+  // "Keep running" takes the place of Stop, so a double click does not stop the run.
+  return (
+    <div
+      className="flex items-center gap-1"
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setArmed(false); }}
+      onKeyDown={(event) => { if (event.key === "Escape") setArmed(false); }}
+    >
+      <Button variant="ghost" size="xs" autoFocus onClick={() => setArmed(false)}>Keep running</Button>
+      <Button
+        variant="destructive"
+        size="xs"
+        aria-label={`Stop the run of ${run.agentName}`}
+        onClick={() => stopRun.mutate(run)}
+      >
+        Stop run
+      </Button>
+    </div>
   );
 }

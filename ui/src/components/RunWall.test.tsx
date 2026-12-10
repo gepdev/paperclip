@@ -11,16 +11,19 @@ import { RunWall } from "./RunWall";
 
 const api = vi.hoisted(() => ({
   liveRuns: vi.fn(),
+  cancel: vi.fn(),
   getRun: vi.fn(),
   getIssue: vi.fn(),
+  pushToast: vi.fn(),
 }));
 /** The runs some tile reads the transcript of right now. */
 const reading = vi.hoisted(() => new Set<string>());
 const page = vi.hoisted(() => ({ visible: true }));
 
-vi.mock("../api/heartbeats", () => ({ heartbeatsApi: { liveRunsForCompany: api.liveRuns, get: api.getRun } }));
+vi.mock("../api/heartbeats", () => ({ heartbeatsApi: { liveRunsForCompany: api.liveRuns, cancel: api.cancel, get: api.getRun } }));
 vi.mock("../api/issues", () => ({ issuesApi: { get: api.getIssue } }));
 vi.mock("../hooks/useSharedPolling", () => ({ useSharedPollingQuery: () => ({ enabled: true }), usePublishSharedQueryData: () => {} }));
+vi.mock("../context/ToastContext", () => ({ useToastActions: () => ({ pushToast: api.pushToast }) }));
 vi.mock("../lib/page-visibility", () => ({ usePageVisibility: () => ({ visible: page.visible, focused: page.visible }) }));
 vi.mock("./transcript/useLiveRunTranscripts", async () => {
   const { useEffect } = await import("react");
@@ -138,19 +141,35 @@ describe("RunWall", () => {
     expect([...reading]).toEqual([]);
   });
 
-  it("shows no transcript and reads nothing for a run this person cannot open", async () => {
+  it("stops a run on the second click, with the call the command palette makes", async () => {
+    api.cancel.mockResolvedValue(null);
+    const live = run("a", "running");
+    await renderWall([live]);
+    await act(async () => button(tile("a"), "Stop")!.click());
+    expect(api.cancel).not.toHaveBeenCalled();
+    await act(async () => button(tile("a"), "Keep running")!.click());
+    expect(api.cancel).not.toHaveBeenCalled();
+    await act(async () => button(tile("a"), "Stop")!.click());
+    await act(async () => button(tile("a"), "Stop run")!.click());
+    expect(api.cancel).toHaveBeenCalledWith("a");
+    expect(api.pushToast).toHaveBeenCalledWith({ title: "Run stopped", body: "Agent a", tone: "success" });
+  });
+
+  it("gives a run the server will not stop no Stop button and no transcript read", async () => {
     await renderWall([run("a", "running", { redacted: true, issueId: null })]);
     await show("a", true);
+    expect(button(tile("a"), "Stop")).toBeUndefined();
     expect(tile("a")!.textContent).toContain("You cannot open this run.");
     expect(tile("a")!.querySelector('[data-testid="transcript"]')).toBeNull();
     expect([...reading]).toEqual([]);
   });
 
-  it("keeps the tile of a run that ended in its place until the person clears it", async () => {
+  it("keeps the tile of a run that ended in its place, without Stop, until the person clears it", async () => {
     await renderWall([run("a", "running"), run("b", "running")]);
     await listBecomes([run("b", "running"), run("a", "cancelled")]);
     expect(tiles()).toEqual(["a", "b"]);
     expect(tile("a")!.querySelector(".dashboard-agent-card")!.getAttribute("data-run-status")).toBe("cancelled");
+    expect(button(tile("a"), "Stop")).toBeUndefined();
     expect(container.querySelector('[aria-label="Recent runs"]')).toBeNull();
     expect(container.textContent).toContain("In progress · 1");
     await act(async () => button(container, "Clear 1 ended")!.click());

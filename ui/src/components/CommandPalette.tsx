@@ -1,6 +1,7 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
 import { useCombinedInboxTasksEnabled } from "@/hooks/useCombinedInboxTasksEnabled";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
+import { canStopRun, useStopRun } from "@/hooks/useStopRun";
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "@/lib/router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ import { issuesApi } from "../api/issues";
 import { authApi } from "../api/auth";
 import { agentsApi } from "../api/agents";
 import { approvalsApi } from "../api/approvals";
-import { heartbeatsApi, type LiveRunForIssue } from "../api/heartbeats";
+import { heartbeatsApi } from "../api/heartbeats";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
 import { inboxHref } from "../lib/inbox-destination";
@@ -228,20 +229,7 @@ export function CommandPalette() {
   });
   const pageLoading = page === "stop-run" ? liveRunsQuery.isPending : page === "approve" ? pendingApprovalsQuery.isPending : false;
 
-  const stopRun = useMutation({
-    mutationFn: (run: LiveRunForIssue) => heartbeatsApi.cancel(run.id),
-    onSuccess: (_run, run) => {
-      if (selectedCompanyId) queryClient.invalidateQueries({ queryKey: queryKeys.liveRuns(selectedCompanyId) });
-      pushToast({ title: "Run stopped", body: run.agentName, tone: "success" });
-    },
-    onError: (error, run) => {
-      pushToast({
-        title: `Could not stop the run of ${run.agentName}`,
-        body: error instanceof Error ? error.message : "Please try again.",
-        tone: "error",
-      });
-    },
-  });
+  const stopRun = useStopRun(selectedCompanyId);
   const approve = useMutation({
     mutationFn: (approvalId: string) => approvalsApi.approve(approvalId),
     onSuccess: (_approval, approvalId) => {
@@ -357,8 +345,7 @@ export function CommandPalette() {
 
         {page === "stop-run" && (
           <CommandGroup heading={PAGE_COPY[page].heading}>
-            {/* A redacted run cannot be stopped from here: the server does not let this person reach it. */}
-            {(liveRunsQuery.data ?? []).filter((run) => !run.redacted).map((run) => {
+            {(liveRunsQuery.data ?? []).filter(canStopRun).map((run) => {
               const issue = run.issueId ? issues.find((candidate) => candidate.id === run.issueId) : undefined;
               const task = issue ? `${issue.identifier ?? ""} ${issue.title}`.trim() : null;
               return (
