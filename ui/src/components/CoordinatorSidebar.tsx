@@ -15,6 +15,7 @@ import { useSidebar } from "@/context/SidebarContext";
 import { inboxHref } from "@/lib/inbox-destination";
 import { queryKeys } from "@/lib/queryKeys";
 import type { RecentTaskEntry } from "@/lib/recent-tasks";
+import { limitSidebarRecents, parseSidebarRecentsLimit, readSidebarRecentsLimit, writeSidebarRecentsLimit } from "@/lib/sidebar-recents-limit";
 import { Link, useLocation } from "@/lib/router";
 import { agentRouteRef, projectRouteRef } from "@/lib/utils";
 import { SidebarCompanyMenu } from "./SidebarCompanyMenu";
@@ -36,6 +37,12 @@ import { NavigationPinButton, type PinControls } from "./NavigationPinButton";
 import { SidebarProjectTasks } from "./SidebarProjectTasks";
 
 const NO_RECENT_TASKS: never[] = [];
+const RECENTS_LIMIT_CHOICES = [
+  { value: "5", label: "Show 5" },
+  { value: "10", label: "Show 10" },
+  { value: "20", label: "Show 20" },
+  { value: "all", label: "Show all" },
+];
 const TASK_PIN_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const taskPinKey = (companyId: string, id: string) => `task:${companyId}:${id}`;
 
@@ -145,6 +152,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
     : moreDestinations, [experimental?.enableCases]);
   const [moreOpen, setMoreOpen] = useState(false);
   const [recentsOpen, setRecentsOpen] = useState(true);
+  const [recentsLimit, setRecentsLimit] = useState(readSidebarRecentsLimit);
   const moreContentRef = useRef<HTMLDivElement>(null);
   const { entries: recentTasks, pinnedTasks } = useRecentTasks({ companyId, userId, pinnedTaskIds });
   const { isMobile, setSidebarOpen } = useSidebar();
@@ -176,8 +184,8 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
     });
     const projectRows = (projects ?? []).flatMap(project => projectVisits.scope === scope && projectVisits.entries[project.id]
       ? [{ kind: "project" as const, id: project.id, time: projectVisits.entries[project.id]!, project }] : []);
-    return [...taskRows, ...chatRows, ...projectRows].sort((a, b) => b.time - a.time);
-  }, [agents.data, chats.data, recentTasks, projects, projectVisits, scope]);
+    return limitSidebarRecents([...taskRows, ...chatRows, ...projectRows].sort((a, b) => b.time - a.time), recentsLimit);
+  }, [agents.data, chats.data, recentTasks, projects, projectVisits, scope, recentsLimit]);
   const newTaskButton = <Button type="button" variant="ghost" className="design-sidebar-new-task rounded-lg" aria-label="New task" onClick={() => openNewIssue()}>
     <SquarePen aria-hidden />
     <span className="truncate">New task</span>
@@ -219,7 +227,9 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
         </Flyout>
       </div>
       {pinnedNavigation.error && <p role="alert" className="px-4 py-2 text-xs text-destructive">{pinnedNavigation.error}</p>}
-      {session.isSuccess && recents.length > 0 && <div className="design-sidebar-recents"><SidebarSection label="Recents" collapsible={{ open: recentsOpen, onOpenChange: setRecentsOpen }}>
+      {session.isSuccess && recents.length > 0 && <div className="design-sidebar-recents"><SidebarSection label="Recents" collapsible={{ open: recentsOpen, onOpenChange: setRecentsOpen }}
+        menu={{ ariaLabel: "Recents: how many to show", radioLabel: "How many to show", radioChoices: RECENTS_LIMIT_CHOICES, radioValue: recentsLimit,
+          onRadioValueChange: value => { const limit = parseSidebarRecentsLimit(value); writeSidebarRecentsLimit(limit); setRecentsLimit(limit); } }}>
         <RecentNavigationList>
         {recents.map(item => item.kind === "task"
           ? <RecentTaskPinRow key={`${scope}:${item.id}`} task={item.task} pins={pinnedNavigation} />
