@@ -9,6 +9,8 @@ import { taskPluginPanelActivationKey, taskPluginPanelId, type TaskPluginPanel }
 import { PluginSlotMount } from "@/plugins/slots";
 import { TaskBrowserPanel } from "./TaskBrowserPanel";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -29,6 +31,7 @@ import {
   AppWindow,
   Box,
   FileCode2,
+  FileDiff,
   FileText,
   FolderOpen,
   Lightbulb,
@@ -87,6 +90,7 @@ import {
   taskPanelAgentTasksTab,
   taskPanelArtifactsTab,
   taskPanelAttachmentTab,
+  taskPanelChangesTab,
   taskPanelDocumentTab,
   taskPanelFilesTab,
   taskPanelPropertiesTab,
@@ -101,6 +105,9 @@ import { TaskDocumentPanel, TaskDocumentSourceLink } from "./TaskDocumentPanel";
 import { parseDocumentAnnotationHash } from "@/lib/document-annotation-hash";
 import { TaskWorkspaceFilePanel } from "./TaskWorkspaceFilePanel";
 import { TaskSkillPanel } from "./TaskSkillPanel";
+
+// Read only when its tab is open: the view and what it loads stay off the task page.
+const TaskChangesPanel = lazy(() => import("./TaskChangesPanel"));
 
 export interface TaskSidePanelProps {
   issue: Issue;
@@ -142,6 +149,8 @@ export interface TaskSidePanelProps {
   openSkillId?: string | null;
   openSkillName?: string | null;
   onSkillOpened?: (skillId: string) => void;
+  /** Sends an ordinary task comment; the Changes tab uses it for comments on a change. */
+  onAddComment?: (body: string) => Promise<void>;
 }
 
 const EMPTY_ISSUE_DOCUMENTS: IssueDocument[] = [];
@@ -154,6 +163,7 @@ function tabIcon(tab: SidePanelTabRecord<TaskSidePanelTabPayload>): ReactNode {
     case "properties": return <SlidersHorizontal />;
     case "subtasks": return <ListTree />;
     case "artifacts": return <Box />;
+    case "changes": return <FileDiff />;
     case "agent-tasks": return <ListChecks />;
     case "attachment": return <FileText />;
     case "files-browser": return <FolderOpen />;
@@ -301,6 +311,7 @@ function TaskSidePanelForScope({
   openSkillId,
   openSkillName,
   onSkillOpened,
+  onAddComment,
 }: TaskSidePanelProps) {
   const location = useLocation();
   const handleScroll = useScrollbarWhileScrolling();
@@ -672,6 +683,7 @@ function TaskSidePanelForScope({
       { id: "properties", label: "Properties", icon: <SlidersHorizontal />, alreadyOpen: controller.tabs.some((tab) => tab.id === "properties") },
       ...(subtasksAvailable ? [{ id: "subtasks", label: taskLabel, description: tasksTab?.hasError ? "Could not load all tasks" : `${taskCount} total`, icon: <ListTree />, alreadyOpen: controller.tabs.some((tab) => tab.id === "subtasks") }] : []),
       { id: "artifacts", label: "Artifacts", icon: <Box />, alreadyOpen: controller.tabs.some((tab) => tab.id === "artifacts") },
+      { id: "changes", label: "Changes", icon: <FileDiff />, alreadyOpen: controller.tabs.some((tab) => tab.id === "changes") },
     ];
     for (const [index, browser] of (browsersQuery.data ?? []).entries()) {
       primary.push({ id: `browser:${browser.id}`, label: (browsersQuery.data?.length ?? 0) > 1 ? `Browser ${index + 1}` : "Browser", description: browser.status, icon: <Globe />, alreadyOpen: controller.tabs.some(tab => tab.id === `browser:${browser.id}`) });
@@ -745,6 +757,7 @@ function TaskSidePanelForScope({
       });
     }
     else if (item.id === "artifacts") controller.openTab(taskPanelArtifactsTab());
+    else if (item.id === "changes") controller.openTab(taskPanelChangesTab());
     else if (item.id === "agent-tasks") controller.openTab(taskPanelAgentTasksTab());
     else if (item.id === "files") {
       controller.openTab(taskPanelFilesTab());
@@ -869,12 +882,19 @@ function TaskSidePanelForScope({
         <AgentArtifactsPanel companyId={issue.companyId} agentId={conversationAgentId} />
       </div>
     );
-  } else if (activeTab.payload.kind === "artifacts") {
-    content = <TextAttachmentContext.Provider value={(id, title) => {
+  } else if (activeTab.payload.kind === "artifacts" || activeTab.payload.kind === "changes") {
+    // The Changes tab shows the same artifacts as evidence, without authoring or uploads.
+    const authoring = activeTab.payload.kind === "artifacts";
+    const artifacts = <TextAttachmentContext.Provider value={(id, title) => {
       markInteracted();
       controller.openTab(taskPanelAttachmentTab(id, title));
       if (viewer.state || viewer.browse) viewer.close();
-    }}><IssuePropertiesArtifactsTab issue={issue} documentEditor={documentEditor ?? {}} onOpenDocument={openDocument} uploadState={artifactUploads} /></TextAttachmentContext.Provider>;
+    }}><IssuePropertiesArtifactsTab issue={issue} {...(authoring ? { documentEditor: documentEditor ?? {}, uploadState: artifactUploads } : {})} onOpenDocument={openDocument} /></TextAttachmentContext.Provider>;
+    content = authoring ? artifacts : (
+      <Suspense fallback={<p role="status" className="px-1 py-3 text-sm text-muted-foreground">Loading changes…</p>}>
+        <TaskChangesPanel issue={issue} evidence={artifacts} onAddComment={onAddComment} />
+      </Suspense>
+    );
   } else if (activeTab.payload.kind === "issue-document") {
     const { documentKey, revisionId, documentIssueId } = activeTab.payload;
     const sourceTask = documentIssueId ?? issue.identifier ?? issue.id;

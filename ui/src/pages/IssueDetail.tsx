@@ -6457,6 +6457,14 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
   }), [feedbackVotes, feedbackDataSharingPreference, mentionOptions, externalObjectsState.isEnabled,
     externalObjectsState.markdownReferences, uploadAttachment.mutateAsync, feedbackVoteMutation.mutateAsync, agentMap, userProfileMap]);
 
+  // A comment on a change is an ordinary task comment, sent as the composer sends one.
+  // The mutation's send function is new on every render; the panel needs a stable one.
+  const addCommentRef = useRef(addComment.mutateAsync);
+  addCommentRef.current = addComment.mutateAsync;
+  const sendChangeComment = useCallback(async (body: string) => {
+    await addCommentRef.current({ body });
+  }, []);
+
   useLayoutEffect(() => {
     if (!taskInterfaceSettingsLoaded || !panelIssue || suppressPanelUntilPlan || (conversation && !conversation.issue) || (taskChatShellEnabled && isMobile)) {
       closePanel();
@@ -6516,6 +6524,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
             artifactsOpenRequestId={!isMobile && !artifactsOpenRequest?.handled && artifactsOpenRequest?.issueId === panelIssue.id
               ? artifactsOpenRequest.requestId : undefined}
             onArtifactsOpened={handleArtifactsOpened}
+            onAddComment={sendChangeComment}
           />
         </IssueGalleryContext.Provider>,
         { contentMode: "full-bleed" },
@@ -6569,6 +6578,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     resolvedTasksTab,
     artifactsOpenRequest,
     handleArtifactsOpened,
+    sendChangeComment,
     isMobile,
   ]);
 
@@ -9275,6 +9285,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
                     openSkillId={openSkill?.id ?? null}
                     openSkillName={openSkill?.name ?? null}
                     onSkillOpened={handleSkillOpened}
+                    onAddComment={sendChangeComment}
                     documentDeepLink={
                       documentDeepLink?.issueId === issue.id
                         ? documentDeepLink

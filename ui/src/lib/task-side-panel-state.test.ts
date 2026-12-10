@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   readTaskSidePanelState,
+  taskPanelChangesTab,
   taskPanelDocumentTab,
   taskPanelPluginTab,
   taskPanelFilesTab,
@@ -36,6 +37,16 @@ describe("task side-panel persistence", () => {
     });
     expect(readTaskSidePanelState("user-1", "company-1", "task-1", true)?.state).toMatchObject({
       tabs: [{ payload: { kind: "plugin-panel", pluginKey: "example.live-view", slotId: "screen", entityId } }], activeTabId: id,
+    });
+  });
+
+  it("restores an open Changes tab", () => {
+    writeTaskSidePanelState("user-1", "company-1", "task-1", {
+      state: { tabs: [taskPanelChangesTab()], activeTabId: "changes" },
+      launcherOpen: false, userInteracted: true, autoPlanHandled: true, updatedAt: 1,
+    });
+    expect(readTaskSidePanelState("user-1", "company-1", "task-1", false)?.state).toMatchObject({
+      tabs: [{ id: "changes", label: "Changes", payload: { kind: "changes" } }], activeTabId: "changes",
     });
   });
 
