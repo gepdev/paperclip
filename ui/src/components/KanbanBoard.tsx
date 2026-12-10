@@ -1,20 +1,25 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/lib/router";
 import {
   DndContext,
   DragOverlay,
+  KeyboardCode,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
+  type Announcements,
   type DragStartEvent,
   type DragEndEvent,
   type DragOverEvent,
+  type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 import { useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import {
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
@@ -143,6 +148,72 @@ export function resolveKanbanTargetStatus(overId: string, issues: Issue[]): Issu
   }
   const target = issues.find((issue) => issue.id === overId);
   return target?.displayStatus === "monitoring" ? null : target?.status ?? null;
+}
+
+/**
+ * Keyboard moves of a picked-up card. The sortable getter goes to the closest
+ * card in the direction of the arrow, wherever it is: on a tall board that
+ * steps over a column without cards, and Down from the last card of a column
+ * lands in another one. So Left and Right step to the next column, also an
+ * empty one, and Up and Down are the sortable getter among the cards of the
+ * column the card is in.
+ */
+export const kanbanKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const { collisionRect, droppableContainers, droppableRects } = args.context;
+  if (!collisionRect) return undefined;
+  const center = collisionRect.left + collisionRect.width / 2;
+  const isColumn = (id: string | number) => (boardStatuses as readonly string[]).includes(String(id));
+  const step = event.code === KeyboardCode.Right ? 1 : event.code === KeyboardCode.Left ? -1 : 0;
+  if (!step) {
+    const cards = droppableContainers.getEnabled().filter((container) => {
+      const rect = droppableRects.get(container.id);
+      return !isColumn(container.id) && rect && rect.left < center && center < rect.right;
+    });
+    return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context,
+      droppableContainers: { getEnabled: () => cards, get: (id: string | number) => droppableContainers.get(id) } as typeof droppableContainers } });
+  }
+  event.preventDefault();
+  const column = droppableContainers.getEnabled()
+    .flatMap((container) => {
+      const rect = isColumn(container.id) ? droppableRects.get(container.id) : undefined;
+      return rect ? [rect] : [];
+    })
+    .sort((a, b) => step * (a.left - b.left))
+    .find((rect) => step > 0 ? rect.left > center : rect.right < center);
+  return column ? { x: column.left + (column.width - collisionRect.width) / 2, y: collisionRect.top } : undefined;
+};
+
+const kanbanScreenReaderInstructions = {
+  draggable: "To move this task to another column, press Space or Enter to pick it up, use the arrow keys to move it, then press Space or Enter to drop it, or Escape to cancel. To open the task, press Tab to reach its link.",
+};
+
+/**
+ * What a screen reader hears during a drag: the task by its identifier, the
+ * column by its heading. `said` is the column last named: a card is "over" its
+ * own column the moment it is picked up, which is no news.
+ */
+export function kanbanAnnouncements(issues: Issue[], said: { current: string | null } = { current: null }): Announcements {
+  const find = (id: string | number) => issues.find((issue) => issue.id === id);
+  const task = (id: string | number) => find(id)?.identifier ?? String(id).slice(0, 8);
+  const column = (id: string | number) => {
+    const issue = find(id);
+    return statusLabel(issue ? issue.displayStatus ?? issue.status : String(id));
+  };
+  return {
+    onDragStart: ({ active }) => `Picked up task ${task(active.id)} in ${said.current = column(active.id)}.`,
+    onDragOver: ({ active, over }) => {
+      const next = over ? column(over.id) : null;
+      if (next === said.current) return undefined;
+      said.current = next;
+      return next ? `Task ${task(active.id)} is over ${next}.` : `Task ${task(active.id)} is not over a column.`;
+    },
+    onDragEnd: ({ active, over }) => {
+      if (!over) return `Task ${task(active.id)} was dropped outside the columns. Its status is unchanged.`;
+      const status = resolveKanbanTargetStatus(String(over.id), issues);
+      return `Task ${task(active.id)} was dropped in ${column(over.id)}.${status && status !== find(active.id)?.status ? "" : " Its status is unchanged."}`;
+    },
+    onDragCancel: ({ active }) => `Moving task ${task(active.id)} was cancelled. It stays in ${column(active.id)}.`,
+  };
 }
 
 interface Agent {
@@ -295,6 +366,7 @@ function KanbanCard({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -312,13 +384,14 @@ function KanbanCard({
 
   return (
     <Card
-      ref={setNodeRef}
+      // The card itself is the keyboard handle: Enter on the link inside still opens the task.
+      ref={(node) => { setNodeRef(node); setActivatorNodeRef(node); }}
       data-issue-row-details={issue.id}
       style={style}
       {...attributes}
       {...listeners}
       className={cn(
-        "block cursor-grab active:cursor-grabbing transition-shadow",
+        "block cursor-grab active:cursor-grabbing transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         isDragging && !isOverlay ? "opacity-30" : "",
         isOverlay ? "shadow-lg ring-1 ring-primary/20" : "hover:shadow-sm",
         compact ? "p-2" : "p-2.5",
@@ -410,8 +483,19 @@ export function KanbanBoard({
   const collapsedStatusSet = useMemo(() => new Set(collapsedStatuses), [collapsedStatuses]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: kanbanKeyboardCoordinates }),
   );
+  const saidColumn = useRef<string | null>(null);
+  const announcements = useMemo(() => kanbanAnnouncements(issues, saidColumn), [issues]);
+  const keyboardMove = useRef<{ id: string; status: string } | null>(null);
+  // A card moved with the keyboard is mounted again in its new column: it gets the focus back.
+  useEffect(() => {
+    const move = keyboardMove.current;
+    if (!move || issues.find((issue) => issue.id === move.id)?.status !== move.status) return;
+    keyboardMove.current = null;
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[role="button"][data-issue-row-details="${move.id}"]`)?.focus();
+  }, [issues]);
 
   const columnIssues = useMemo(() => {
     const grouped: Record<IssueDisplayStatus, Issue[]> = {} as Record<IssueDisplayStatus, Issue[]>;
@@ -455,6 +539,7 @@ export function KanbanBoard({
     const targetStatus = resolveKanbanTargetStatus(over.id as string, issues);
 
     if (targetStatus && targetStatus !== issue.status) {
+      keyboardMove.current = event.activatorEvent instanceof KeyboardEvent ? { id: issueId, status: targetStatus } : null;
       onUpdateIssue(issueId, { status: targetStatus });
     }
   }
@@ -488,6 +573,7 @@ export function KanbanBoard({
   return (
     <DndContext
       sensors={sensors}
+      accessibility={{ announcements, screenReaderInstructions: kanbanScreenReaderInstructions }}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
