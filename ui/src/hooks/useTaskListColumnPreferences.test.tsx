@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { useTaskListColumnPreferences } from "./useTaskListColumnPreferences";
 import { allTaskListColumns, defaultTaskListColumns } from "@/lib/task-list";
+import { saveTaskCollectionPreferences } from "@/lib/task-collection-preferences";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 const host = document.createElement("div");
@@ -32,6 +33,13 @@ it("retains columns and their order across remounts, while isolating each person
   await act(() => root.render(<Probe />));
   expect(controls.columns).toEqual(defaultTaskListColumns);
   expect(controls.order).toEqual(allTaskListColumns);
+});
+it("keeps a stored column choice when the default columns change", async () => {
+  saveTaskCollectionPreferences({ companyId: "company", collectionKey: "coordinator-tasks:viewer" }, { columns: ["task", "taskId", "lastUpdated"], viewState: { order: allTaskListColumns } });
+  await act(() => root.render(<Probe />));
+  expect(controls.columns).toEqual(["task", "taskId", "lastUpdated"]);
+  await act(() => root.render(<Probe user="someone-else" />));
+  expect(controls.columns).toContain("assignee");
 });
 it("keeps the current controls usable when browser storage is unavailable", async () => {
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage denied"); });

@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildIssueTree } from "./issue-tree";
-import { sortTaskListItems, type TaskListSort } from "./task-list";
+import { allTaskListColumns, defaultTaskListColumns, sortTaskListItems, type TaskListSort } from "./task-list";
 import type { Issue } from "@paperclipai/shared";
+
+describe("task-list default columns", () => {
+  it("shows the assignee between the task ID and the last update", () => {
+    expect(allTaskListColumns.filter(column => defaultTaskListColumns.includes(column))).toEqual(["task", "taskId", "assignee", "lastUpdated"]);
+  });
+});
 
 describe("task-list sorting", () => {
   it("sorts identifiers naturally and names case-insensitively without mutating the input", () => {

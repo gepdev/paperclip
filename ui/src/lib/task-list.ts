@@ -18,7 +18,7 @@ export type TaskListSort<Column extends string = TaskListColumnId> = { column: C
 export type TaskListOrder = TaskListSort<TaskListColumnId | "created" | "status" | "priority" | "workflow">;
 export type TaskListSortValue = string | number | null | undefined;
 export const allTaskListColumns: readonly TaskListColumnId[] = taskListColumns.map(column => column.id);
-export const defaultTaskListColumns: readonly TaskListColumnId[] = ["task", "taskId", "lastUpdated"];
+export const defaultTaskListColumns: readonly TaskListColumnId[] = ["task", "taskId", "assignee", "lastUpdated"];
 export const defaultTaskListSort: TaskListSort = { column: "lastUpdated", direction: "descending" };
 
 /** Task occupies two adjacent physical tracks: status/disclosure, then title. */
