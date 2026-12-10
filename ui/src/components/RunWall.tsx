@@ -1,15 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Square } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RotateCcw, Square } from "lucide-react";
 import type { TranscriptEntry } from "../adapters";
+import { agentsApi } from "../api/agents";
+import { ApiError } from "../api/client";
 import { heartbeatsApi, type LiveRunForIssue } from "../api/heartbeats";
 import { issuesApi } from "../api/issues";
+import { useToastActions } from "../context/ToastContext";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 import { canStopRun, useStopRun } from "../hooks/useStopRun";
+import { taskRetryNotStartedReason } from "../hooks/useTaskRetry";
 import { usePageVisibility } from "../lib/page-visibility";
 import { queryKeys } from "../lib/queryKeys";
-import { isLiveRun, nextWallSlots, type WallSlot } from "../lib/run-wall";
-import { cn } from "../lib/utils";
+import { canRetryRun, isLiveRun, nextWallSlots, type WallSlot } from "../lib/run-wall";
+import { cn, formatDateTime } from "../lib/utils";
+import { createUuid } from "../lib/uuid";
 import { AgentRunCard } from "./ActiveAgentsPanel";
 import { useLiveRunTranscripts } from "./transcript/useLiveRunTranscripts";
 import { Button } from "./ui/button";
@@ -93,6 +98,7 @@ function CompanyRunWall({ companyId }: { companyId: string }) {
                 key={slot.runId}
                 companyId={companyId}
                 listedRun={runById.get(slot.runId)}
+                runs={runs}
                 ended={slot.endedAt !== null}
               />
             ))}
@@ -109,7 +115,7 @@ function CompanyRunWall({ companyId }: { companyId: string }) {
           <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">Recent</h3>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
             {recentRuns.map((run) => (
-              <RecentRunCard key={run.id} companyId={companyId} run={run} />
+              <RecentRunCard key={run.id} companyId={companyId} run={run} runs={runs} />
             ))}
           </div>
         </section>
@@ -130,11 +136,13 @@ function useRunIssue(run: LiveRunForIssue) {
 function RunWallTile({
   companyId,
   listedRun,
+  runs,
   ended,
 }: {
   companyId: string;
   /** The run as the list has it; missing once the run has ended and left the recent runs the list returns. */
   listedRun: LiveRunForIssue | undefined;
+  runs: readonly LiveRunForIssue[];
   ended: boolean;
 }) {
   const lastListedRun = useRef(listedRun);
@@ -207,6 +215,7 @@ function RunWallTile({
         actions={
           run.redacted ? <span className="text-xs text-muted-foreground">You cannot open this run.</span>
           : !ended && canStopRun(run) ? <StopRunButton companyId={companyId} run={run} />
+          : canRetryRun(run, runs) ? <RetryRunButton companyId={companyId} run={run} />
           : null
         }
       />
@@ -214,7 +223,7 @@ function RunWallTile({
   );
 }
 
-function RecentRunCard({ companyId, run }: { companyId: string; run: LiveRunForIssue }) {
+function RecentRunCard({ companyId, run, runs }: { companyId: string; run: LiveRunForIssue; runs: readonly LiveRunForIssue[] }) {
   const issue = useRunIssue(run);
   return (
     <AgentRunCard
@@ -222,6 +231,7 @@ function RecentRunCard({ companyId, run }: { companyId: string; run: LiveRunForI
       run={run}
       issue={issue.data}
       issueLoadFailed={issue.isError}
+      actions={canRetryRun(run, runs) ? <RetryRunButton companyId={companyId} run={run} /> : null}
     />
   );
 }
@@ -261,5 +271,53 @@ function StopRunButton({ companyId, run }: { companyId: string; run: LiveRunForI
         Stop run
       </Button>
     </div>
+  );
+}
+
+/**
+ * The board's own retry, as the Inbox offers it on a failed run: the task's
+ * Retry for a run that works on a task, a new wake of the agent for one that
+ * does not.
+ */
+function RetryRunButton({ companyId, run }: { companyId: string; run: LiveRunForIssue }) {
+  const queryClient = useQueryClient();
+  const { pushToast } = useToastActions();
+  const idempotencyKey = useRef<string | null>(null);
+  const retryRun = useMutation({
+    /** Resolves to the time the server scheduled the new run for, or null when it starts now. */
+    mutationFn: async (): Promise<string | null> => {
+      if (!run.issueId) {
+        await agentsApi.retryFailedRun(run.agentId, run.id, companyId);
+        return null;
+      }
+      idempotencyKey.current ??= createUuid();
+      const result = await issuesApi.retryTask(run.issueId, { idempotencyKey: idempotencyKey.current, observedRunId: run.id }).catch((error) => {
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500) idempotencyKey.current = null;
+        throw error;
+      });
+      const notStarted = taskRetryNotStartedReason(result);
+      if (notStarted) {
+        idempotencyKey.current = null;
+        throw new Error(notStarted);
+      }
+      return result.presentation?.state === "retry_scheduled" ? result.presentation.nextRetryAt : null;
+    },
+    onSuccess: (scheduledFor) => pushToast(scheduledFor
+      ? { title: "Retry scheduled", body: `${run.agentName} · the run starts ${formatDateTime(scheduledFor, { includeYear: false })}`, tone: "success" }
+      : { title: "Retry started", body: run.agentName, tone: "success" }),
+    onError: (error) => {
+      pushToast({
+        title: "Run retry failed",
+        body: error instanceof Error ? error.message : "Unable to retry run",
+        tone: "error",
+      });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.liveRuns(companyId) }),
+  });
+  return (
+    <Button variant="ghost" size="xs" onClick={() => retryRun.mutate()} disabled={retryRun.isPending || retryRun.isSuccess}>
+      <RotateCcw />
+      {retryRun.isPending ? "Retrying…" : retryRun.isSuccess ? "Retry requested" : "Retry"}
+    </Button>
   );
 }

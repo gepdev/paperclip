@@ -45,3 +45,19 @@ export function nextWallSlots(
   }
   return changed ? next : previous;
 }
+
+type RetryCandidate = Pick<LiveRunForIssue, "id" | "status" | "redacted" | "execution" | "issueId" | "agentId" | "createdAt">;
+
+/**
+ * Retry is offered on the last attempt only: a failed or timed-out run that has
+ * no successor and no later run for the same task (for the same agent, when
+ * the run has no task). The server refuses any other, and a redacted one.
+ */
+export function canRetryRun(run: RetryCandidate, runs: readonly RetryCandidate[]): boolean {
+  if (run.status !== "failed" && run.status !== "timed_out") return false;
+  if (run.redacted || run.execution?.successorRunId) return false;
+  return !runs.some((other) =>
+    other.id !== run.id
+    && (run.issueId ? other.issueId === run.issueId : !other.issueId && other.agentId === run.agentId)
+    && other.createdAt > run.createdAt);
+}

@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   cancel: vi.fn(),
   getRun: vi.fn(),
   getIssue: vi.fn(),
+  retryTask: vi.fn(),
+  retryFailedRun: vi.fn(),
   pushToast: vi.fn(),
 }));
 /** The runs some tile reads the transcript of right now. */
@@ -21,7 +23,8 @@ const reading = vi.hoisted(() => new Set<string>());
 const page = vi.hoisted(() => ({ visible: true }));
 
 vi.mock("../api/heartbeats", () => ({ heartbeatsApi: { liveRunsForCompany: api.liveRuns, cancel: api.cancel, get: api.getRun } }));
-vi.mock("../api/issues", () => ({ issuesApi: { get: api.getIssue } }));
+vi.mock("../api/issues", () => ({ issuesApi: { get: api.getIssue, retryTask: api.retryTask } }));
+vi.mock("../api/agents", () => ({ agentsApi: { retryFailedRun: api.retryFailedRun } }));
 vi.mock("../hooks/useSharedPolling", () => ({ useSharedPollingQuery: () => ({ enabled: true }), usePublishSharedQueryData: () => {} }));
 vi.mock("../context/ToastContext", () => ({ useToastActions: () => ({ pushToast: api.pushToast }) }));
 vi.mock("../lib/page-visibility", () => ({ usePageVisibility: () => ({ visible: page.visible, focused: page.visible }) }));
@@ -195,6 +198,42 @@ describe("RunWall", () => {
     await settle();
     expect(api.getRun).toHaveBeenCalledWith("a");
     expect(tile("a")!.querySelector(".dashboard-agent-card")!.getAttribute("data-run-status")).toBe("failed");
+    expect(button(tile("a"), "Retry")).toBeDefined();
+  });
+
+  it("retries a failed run on a task with the task's Retry", async () => {
+    api.retryTask.mockResolvedValue({ accepted: true });
+    await renderWall([run("d", "failed"), run("e", "succeeded")]);
+    const recent = container.querySelector('[aria-label="Recent runs"]')!;
+    expect([...recent.querySelectorAll("button")].map((candidate) => candidate.textContent?.trim())).toEqual(["Retry"]);
+    await act(async () => button(recent, "Retry")!.click());
+    expect(api.retryTask).toHaveBeenCalledWith("issue-d", { idempotencyKey: expect.any(String), observedRunId: "d" });
+    expect(api.retryFailedRun).not.toHaveBeenCalled();
+    expect(api.pushToast).toHaveBeenCalledWith({ title: "Retry started", body: "Agent d", tone: "success" });
+    expect(button(recent, "Retry requested")!.disabled).toBe(true);
+  });
+
+  it("says when the server scheduled the retry for later", async () => {
+    api.retryTask.mockResolvedValue({ accepted: true, presentation: { state: "retry_scheduled", nextRetryAt: "2026-12-10T12:00:00.000Z" } });
+    await renderWall([run("d", "failed")]);
+    await act(async () => button(container, "Retry")!.click());
+    expect(api.pushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Retry scheduled", body: expect.stringContaining("Agent d · the run starts Dec 1") }));
+  });
+
+  it("says why when the task's Retry starts nothing", async () => {
+    api.retryTask.mockResolvedValue({ accepted: false, stale: true });
+    await renderWall([run("d", "timed_out")]);
+    await act(async () => button(container, "Retry")!.click());
+    expect(api.pushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Run retry failed", tone: "error" }));
+    expect(button(container, "Retry")).toBeDefined();
+  });
+
+  it("retries a failed run without a task by waking its agent again", async () => {
+    api.retryFailedRun.mockResolvedValue({ runId: "new", issueId: null });
+    await renderWall([run("d", "failed", { issueId: null })]);
+    await act(async () => button(container, "Retry")!.click());
+    expect(api.retryFailedRun).toHaveBeenCalledWith("agent-d", "d", "company");
+    expect(api.retryTask).not.toHaveBeenCalled();
   });
 
   it("says so when no run is in progress", async () => {

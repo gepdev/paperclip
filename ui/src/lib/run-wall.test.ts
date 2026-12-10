@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENDED_TILE_HOLD_MS, isLiveRun, nextWallSlots, type WallSlot } from "./run-wall";
+import { ENDED_TILE_HOLD_MS, canRetryRun, isLiveRun, nextWallSlots, type WallSlot } from "./run-wall";
 
 const T0 = 1_000_000;
 const slot = (runId: string, endedAt: number | null = null): WallSlot => ({ runId, endedAt });
@@ -53,5 +53,46 @@ describe("isLiveRun", () => {
   it("counts running and queued runs", () => {
     expect(["running", "queued", "succeeded", "failed", "cancelled", "timed_out", "interrupted"].filter((status) => isLiveRun({ status })))
       .toEqual(["running", "queued"]);
+  });
+});
+
+describe("canRetryRun", () => {
+  const run = (id: string, status: string, createdAt: string, extra: Record<string, unknown> = {}) =>
+    ({ id, status, createdAt, agentId: "agent-1", issueId: "issue-1", ...extra }) as Parameters<typeof canRetryRun>[0];
+
+  it("offers retry on a failed or timed-out run and on no other end", () => {
+    for (const status of ["failed", "timed_out"]) {
+      const failed = run("a", status, "2026-12-10T10:00:00.000Z");
+      expect(canRetryRun(failed, [failed])).toBe(true);
+    }
+    for (const status of ["succeeded", "cancelled", "interrupted", "running", "queued"]) {
+      const other = run("a", status, "2026-12-10T10:00:00.000Z");
+      expect(canRetryRun(other, [other])).toBe(false);
+    }
+  });
+
+  it("leaves out a run the server already retried and one this person cannot reach", () => {
+    const retried = run("a", "failed", "2026-12-10T10:00:00.000Z", { execution: { successorRunId: "b" } });
+    const redacted = run("c", "failed", "2026-12-10T10:00:00.000Z", { redacted: true });
+    expect(canRetryRun(retried, [retried])).toBe(false);
+    expect(canRetryRun(redacted, [redacted])).toBe(false);
+  });
+
+  it("offers retry on the last run of a task only", () => {
+    const first = run("a", "failed", "2026-12-10T10:00:00.000Z");
+    const second = run("b", "failed", "2026-12-10T10:05:00.000Z");
+    const otherTask = run("c", "running", "2026-12-10T10:06:00.000Z", { issueId: "issue-2" });
+    const runs = [otherTask, second, first];
+    expect(canRetryRun(first, runs)).toBe(false);
+    expect(canRetryRun(second, runs)).toBe(true);
+  });
+
+  it("compares a run without a task with the later runs of its agent that have none either", () => {
+    const failed = run("a", "failed", "2026-12-10T10:00:00.000Z", { issueId: null });
+    const laterOnTask = run("b", "running", "2026-12-10T10:05:00.000Z");
+    const laterOtherAgent = run("c", "running", "2026-12-10T10:05:00.000Z", { issueId: null, agentId: "agent-2" });
+    expect(canRetryRun(failed, [laterOtherAgent, laterOnTask, failed])).toBe(true);
+    const laterSameAgent = run("d", "succeeded", "2026-12-10T10:07:00.000Z", { issueId: null });
+    expect(canRetryRun(failed, [laterSameAgent, failed])).toBe(false);
   });
 });
