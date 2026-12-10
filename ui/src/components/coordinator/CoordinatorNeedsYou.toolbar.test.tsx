@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, AttentionItem } from "@paperclipai/shared";
+import { needsYouSavedFiltersStorageKey } from "@/lib/coordinator-attention";
 import { CoordinatorNeedsYou } from "./CoordinatorNeedsYou";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -392,5 +393,150 @@ describe("Needs You keeps its toolbar between visits", () => {
     await act(async () => releaseBoardAccess()); await flush(); await flush();
     expect(filterButton("Filter decisions by agent").value).toBe("agent-cos");
     expect(cards()).toEqual(["waiting-agent"]);
+  });
+});
+
+describe("Needs You saved filters", () => {
+  const saved = () => filterButton("Saved filters");
+  const savedKey = needsYouSavedFiltersStorageKey("company", "reviewer")!;
+  const stored = () => JSON.parse(localStorage.getItem(savedKey) ?? "null");
+  const dialogButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) => button.textContent === label)!;
+  /** Opens the name dialog from the menu and types a name; the caller saves or cancels. */
+  async function nameCurrentFilters(name: string) {
+    await choose("Saved filters", "Save current filters…");
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    expect(input.labels?.[0]?.textContent).toBe("Name");
+    expect(dialogButton("Save").disabled).toBe(true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, name);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  async function saveAs(name: string) {
+    await nameCurrentFilters(name);
+    await act(async () => dialogButton("Save").click());
+    await flush();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(saved());
+  }
+
+  it("saves the toolbar under a name, shows which saved filter is active, applies it on a later visit and deletes it", async () => {
+    fixture.boardAccess = member("admin");
+    const ours = card("ours", 1, { agentId: "agent-cos", project: website });
+    fixture.byView = { all: [ours, card("dottas", 2, { userId: "dotta" })], mine: [ours, card("other", 3)] };
+    await visit("/decisions");
+    await vi.waitFor(() => expect(cards()).toEqual(["ours", "other"]));
+    expect(saved().textContent).toBe("Saved filters");
+    expect(saved().getAttribute("aria-label")).toBe("Saved filters");
+    expect((await menuItems(saved())).map((option) => option.textContent)).toEqual(["Save current filters…"]);
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain("No saved filters yet.");
+
+    await choose("Filter decisions by assignee", "All assignees");
+    await choose("Filter decisions by agent", "Chief of Staff");
+    await choose("Filter decisions by project", "Website");
+    await choose("Group decisions", "By project");
+    await saveAs("  Website for everyone ");
+    expect(stored()).toEqual([{ name: "Website for everyone", toolbar: { assignee: "all", agentId: "agent-cos", project: website, groupBy: "project" } }]);
+    expect(saved().textContent).toBe("Website for everyone");
+    expect(saved().getAttribute("aria-label")).toBe("Saved filters, Website for everyone");
+
+    // Any other combination is no saved filter; it can be saved next to the first.
+    await choose("Filter decisions by assignee", "Assigned to you");
+    await choose("Filter decisions by project", "All projects");
+    expect(saved().textContent).toBe("Saved filters");
+    await saveAs("Chief of Staff for me");
+    expect(saved().textContent).toBe("Chief of Staff for me");
+    expect(cards()).toEqual(["ours"]);
+
+    await visit("/decisions");
+    await vi.waitFor(() => expect(cards()).toEqual(["ours"]));
+    expect(saved().textContent).toBe("Chief of Staff for me");
+    const options = await menuItems(saved());
+    expect(options.map((option) => option.textContent)).toEqual(["Website for everyone", "Chief of Staff for me", "Save current filters…", "Delete a saved filter"]);
+    expect(options.map((option) => option.getAttribute("aria-current"))).toEqual([null, "true", null, null]);
+    await choose("Saved filters", "Website for everyone");
+    expect(location()).toBe("?view=all");
+    await vi.waitFor(() => expect(cards()).toEqual(["ours"]));
+    expect(assignee().value).toBe("all");
+    expect(filterButton("Filter decisions by agent").value).toBe("agent-cos");
+    expect(filterButton("Filter decisions by project").value).toBe("project-web");
+    expect(filterButton("Group decisions").value).toBe("project");
+    expect(saved().textContent).toBe("Website for everyone");
+
+    // The applied filter is the kept toolbar from here on.
+    await visit("/decisions");
+    await vi.waitFor(() => expect(assignee().value).toBe("all"));
+    expect(saved().textContent).toBe("Website for everyone");
+
+    await choose("Saved filters", "Delete a saved filter");
+    const remove = [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Delete a saved filter"] [role="menuitem"]')];
+    expect(remove.map((option) => option.getAttribute("aria-label"))).toEqual(["Delete Website for everyone", "Delete Chief of Staff for me"]);
+    await act(async () => remove[0]!.click()); await flush();
+    expect(stored().map((filter: { name: string }) => filter.name)).toEqual(["Chief of Staff for me"]);
+    expect(saved().textContent).toBe("Saved filters");
+    expect(assignee().value).toBe("all");
+    expect(filterButton("Filter decisions by project").value).toBe("project-web");
+    expect((await menuItems(saved())).map((option) => option.textContent)).toEqual(["Chief of Staff for me", "Save current filters…", "Delete a saved filter"]);
+  });
+
+  it("replaces a saved filter when the same name is saved again, and saves nothing on Cancel", async () => {
+    fixture.boardAccess = member("admin");
+    fixture.byView = { mine: [card("ours", 1)] };
+    await visit("/decisions");
+    await vi.waitFor(() => expect(cards()).toEqual(["ours"]));
+    await saveAs("Mine");
+    await choose("Group decisions", "By task");
+    await nameCurrentFilters("Mine");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Replaces the saved filter with this name.");
+    await act(async () => dialogButton("Save").click()); await flush();
+    expect(stored()).toEqual([{ name: "Mine", toolbar: { assignee: "me", agentId: "", project: null, groupBy: "task" } }]);
+    expect(saved().textContent).toBe("Mine");
+
+    await choose("Group decisions", "No grouping");
+    await nameCurrentFilters("Flat");
+    await act(async () => dialogButton("Cancel").click()); await flush();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(stored()).toHaveLength(1);
+    expect(saved().textContent).toBe("Saved filters");
+  });
+
+  it("applies a saved filter whose agent is gone and whose assignee the viewer may not open, without breaking the page", async () => {
+    localStorage.setItem(savedKey, JSON.stringify([{ name: "Old team", toolbar: { assignee: "user:dotta", agentId: "agent-gone", project: { id: "project-gone", name: "Old project" }, groupBy: "agent" } }]));
+    fixture.boardAccess = member("viewer");
+    fixture.byView = { mine: [card("ours", 1)], all: [card("ours", 1), card("dottas", 2, { userId: "dotta" })] };
+    await visit("/decisions");
+    await vi.waitFor(() => expect(cards()).toEqual(["ours"]));
+    await choose("Saved filters", "Old team");
+    expect(assignee().value).toBe("me");
+    expect(filterButton("Filter decisions by agent").value).toBe("");
+    expect(filterButton("Filter decisions by project").textContent).toBe("Old project");
+    expect(filterButton("Group decisions").value).toBe("agent");
+    expect(container.textContent).toContain("No open decisions match these filters.");
+    await choose("Filter decisions by project", "All projects");
+    expect(cards()).toEqual(["ours"]);
+
+    fixture.boardAccess = member("admin");
+    await visit("/decisions");
+    await vi.waitFor(() => expect(cards()).toEqual(["ours"]));
+    await choose("Saved filters", "Old team");
+    expect(location()).toBe("?view=all&for=dotta");
+    expect(assignee().value).toBe("user:dotta");
+    expect(saved().textContent).toBe("Old team");
+  });
+
+  it("reads unreadable saved filters as none, and offers saved filters only where the kept toolbar applies", async () => {
+    localStorage.setItem(savedKey, "{not json");
+    fixture.boardAccess = member("admin");
+    fixture.byView = { mine: [card("ours", 1)], waiting: [card("waiting-1", 3)], archived: [] };
+    await visit("/decisions");
+    await vi.waitFor(() => expect(cards()).toEqual(["ours"]));
+    expect((await menuItems(saved())).map((option) => option.textContent)).toEqual(["Save current filters…"]);
+
+    await visit("/decisions?folder=waiting");
+    await vi.waitFor(() => expect(cards()).toEqual(["waiting-1"]));
+    expect(saved()).toBeNull();
+    await visit("/decisions?view=archived");
+    await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Archived"));
+    expect(saved()).toBeNull();
   });
 });

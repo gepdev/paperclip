@@ -192,19 +192,22 @@ function isCoordinatorAssignee(value: unknown): value is CoordinatorAssignee {
     || (typeof value === "string" && value.startsWith("user:") && value.length > "user:".length);
 }
 
+function readNeedsYouToolbar(saved: unknown): NeedsYouToolbar {
+  if (!saved || typeof saved !== "object") return DEFAULT_NEEDS_YOU_TOOLBAR;
+  const { assignee, agentId, project, groupBy } = saved as Record<string, unknown>;
+  const { id, name } = (project && typeof project === "object" ? project : {}) as Record<string, unknown>;
+  return {
+    assignee: isCoordinatorAssignee(assignee) ? assignee : null,
+    agentId: typeof agentId === "string" ? agentId : "",
+    project: typeof id === "string" && id && typeof name === "string" ? { id, name } : null,
+    groupBy: NEEDS_YOU_GROUPS.find((group) => group === groupBy) ?? "type",
+  };
+}
+
 export function loadNeedsYouToolbar(key: string | null, storage: ToolbarStorage | null = browserStorage()): NeedsYouToolbar {
   if (!key) return DEFAULT_NEEDS_YOU_TOOLBAR;
   try {
-    const saved: unknown = JSON.parse(storage?.getItem(key) ?? "null");
-    if (!saved || typeof saved !== "object") return DEFAULT_NEEDS_YOU_TOOLBAR;
-    const { assignee, agentId, project, groupBy } = saved as Record<string, unknown>;
-    const { id, name } = (project && typeof project === "object" ? project : {}) as Record<string, unknown>;
-    return {
-      assignee: isCoordinatorAssignee(assignee) ? assignee : null,
-      agentId: typeof agentId === "string" ? agentId : "",
-      project: typeof id === "string" && id && typeof name === "string" ? { id, name } : null,
-      groupBy: NEEDS_YOU_GROUPS.find((group) => group === groupBy) ?? "type",
-    };
+    return readNeedsYouToolbar(JSON.parse(storage?.getItem(key) ?? "null"));
   } catch {
     return DEFAULT_NEEDS_YOU_TOOLBAR;
   }
@@ -217,4 +220,76 @@ export function saveNeedsYouToolbar(key: string | null, toolbar: NeedsYouToolbar
   } catch {
     return;
   }
+}
+
+/**
+ * A toolbar combination the person named, to return to in one click. The list
+ * is kept next to the toolbar, per company and person. A name is unique:
+ * saving under a name that exists replaces that filter.
+ */
+export interface NeedsYouSavedFilter {
+  name: string;
+  toolbar: NeedsYouToolbar;
+}
+
+export const NEEDS_YOU_SAVED_FILTER_NAME_MAX = 60;
+
+export function needsYouSavedFiltersStorageKey(companyId: string | null | undefined, userId: string | null | undefined): string | null {
+  return companyId && userId ? `paperclip:needs-you-saved-filters:v1:${encodeURIComponent(companyId)}:${encodeURIComponent(userId)}` : null;
+}
+
+function savedFilterName(name: unknown): string {
+  return typeof name === "string" ? name.trim().slice(0, NEEDS_YOU_SAVED_FILTER_NAME_MAX).trim() : "";
+}
+
+/** An entry with no name or no toolbar is dropped; a toolbar is read field by field, as the kept toolbar is. */
+export function loadNeedsYouSavedFilters(key: string | null, storage: ToolbarStorage | null = browserStorage()): NeedsYouSavedFilter[] {
+  if (!key) return [];
+  try {
+    const saved: unknown = JSON.parse(storage?.getItem(key) ?? "null");
+    if (!Array.isArray(saved)) return [];
+    const filters = new Map<string, NeedsYouSavedFilter>();
+    for (const entry of saved) {
+      const { name, toolbar } = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+      const label = savedFilterName(name);
+      if (label && toolbar && typeof toolbar === "object" && !filters.has(label)) filters.set(label, { name: label, toolbar: readNeedsYouToolbar(toolbar) });
+    }
+    return [...filters.values()];
+  } catch {
+    return [];
+  }
+}
+
+function writeNeedsYouSavedFilters(key: string, filters: NeedsYouSavedFilter[], storage: ToolbarStorage | null): void {
+  try {
+    storage?.setItem(key, JSON.stringify(filters));
+  } catch {
+    return;
+  }
+}
+
+/** Returns the list as it is after the save. */
+export function saveNeedsYouSavedFilter(key: string | null, name: string, toolbar: NeedsYouToolbar, storage: ToolbarStorage | null = browserStorage()): NeedsYouSavedFilter[] {
+  const filters = loadNeedsYouSavedFilters(key, storage);
+  const label = savedFilterName(name);
+  if (!key || !label) return filters;
+  const entry = { name: label, toolbar };
+  const next = filters.some((filter) => filter.name === label) ? filters.map((filter) => filter.name === label ? entry : filter) : [...filters, entry];
+  writeNeedsYouSavedFilters(key, next, storage);
+  return next;
+}
+
+/** Returns the list as it is after the delete. */
+export function deleteNeedsYouSavedFilter(key: string | null, name: string, storage: ToolbarStorage | null = browserStorage()): NeedsYouSavedFilter[] {
+  const filters = loadNeedsYouSavedFilters(key, storage);
+  if (!key) return filters;
+  const next = filters.filter((filter) => filter.name !== name);
+  writeNeedsYouSavedFilters(key, next, storage);
+  return next;
+}
+
+/** Whether two toolbars list and group the same cards. No kept assignee opens as "Assigned to you". */
+export function sameNeedsYouToolbar(left: NeedsYouToolbar, right: NeedsYouToolbar): boolean {
+  return (left.assignee ?? "me") === (right.assignee ?? "me") && left.agentId === right.agentId
+    && (left.project?.id ?? "") === (right.project?.id ?? "") && left.groupBy === right.groupBy;
 }

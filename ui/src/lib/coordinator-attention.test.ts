@@ -12,11 +12,16 @@ import {
   coordinatorCardTitle,
   decisionHistoryContext,
   decisionHistoryHeadline,
+  deleteNeedsYouSavedFilter,
+  loadNeedsYouSavedFilters,
   loadNeedsYouToolbar,
+  needsYouSavedFiltersStorageKey,
   needsYouToolbarStorageKey,
   openingCoordinatorAssignee,
   pendingDecisionTaskIds,
   recentDecisionReceipts,
+  sameNeedsYouToolbar,
+  saveNeedsYouSavedFilter,
   saveNeedsYouToolbar,
 } from "./coordinator-attention";
 
@@ -176,5 +181,91 @@ describe("who a card is for (PAP-775)", () => {
     const denied = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
     expect(loadNeedsYouToolbar(key, denied)).toEqual(DEFAULT_NEEDS_YOU_TOOLBAR);
     expect(() => saveNeedsYouToolbar(key, DEFAULT_NEEDS_YOU_TOOLBAR, denied)).not.toThrow();
+  });
+
+  const website = { assignee: "all" as const, agentId: "agent-cos", project: { id: "project-web", name: "Website" }, groupBy: "project" as const };
+  const alerts = { ...DEFAULT_NEEDS_YOU_TOOLBAR, assignee: "company" as const, groupBy: "none" as const };
+
+  it("saves named filters per company and user, next to the toolbar and without touching it", () => {
+    const storage = memoryStorage();
+    const mine = needsYouSavedFiltersStorageKey("company", "scott");
+    expect(mine).not.toBe(needsYouToolbarStorageKey("company", "scott"));
+    expect(needsYouSavedFiltersStorageKey(null, "scott")).toBeNull();
+    expect(needsYouSavedFiltersStorageKey("company", null)).toBeNull();
+    expect(loadNeedsYouSavedFilters(mine, storage)).toEqual([]);
+
+    expect(saveNeedsYouSavedFilter(mine, "  Website for everyone ", website, storage)).toEqual([{ name: "Website for everyone", toolbar: website }]);
+    expect(saveNeedsYouSavedFilter(mine, "Alerts", alerts, storage)).toEqual([{ name: "Website for everyone", toolbar: website }, { name: "Alerts", toolbar: alerts }]);
+    expect(loadNeedsYouSavedFilters(mine, storage)).toEqual([{ name: "Website for everyone", toolbar: website }, { name: "Alerts", toolbar: alerts }]);
+    expect(loadNeedsYouSavedFilters(needsYouSavedFiltersStorageKey("company", "dotta"), storage)).toEqual([]);
+    expect(loadNeedsYouSavedFilters(needsYouSavedFiltersStorageKey("other-company", "scott"), storage)).toEqual([]);
+    expect(loadNeedsYouToolbar(needsYouToolbarStorageKey("company", "scott"), storage)).toEqual(DEFAULT_NEEDS_YOU_TOOLBAR);
+
+    expect(saveNeedsYouSavedFilter(null, "Nowhere", alerts, storage)).toEqual([]);
+    expect(storage.values.size).toBe(1);
+  });
+
+  it("replaces a saved filter of the same name in place, and saves nothing under an empty name", () => {
+    const storage = memoryStorage();
+    const key = needsYouSavedFiltersStorageKey("company", "scott");
+    saveNeedsYouSavedFilter(key, "First", website, storage);
+    saveNeedsYouSavedFilter(key, "Second", alerts, storage);
+    expect(saveNeedsYouSavedFilter(key, " First ", alerts, storage)).toEqual([{ name: "First", toolbar: alerts }, { name: "Second", toolbar: alerts }]);
+    expect(saveNeedsYouSavedFilter(key, "   ", website, storage)).toHaveLength(2);
+    expect(saveNeedsYouSavedFilter(key, "x".repeat(200), website, storage)[2]!.name).toHaveLength(60);
+    expect(loadNeedsYouSavedFilters(key, storage)).toHaveLength(3);
+  });
+
+  it("deletes one saved filter by name and leaves the others", () => {
+    const storage = memoryStorage();
+    const key = needsYouSavedFiltersStorageKey("company", "scott");
+    saveNeedsYouSavedFilter(key, "First", website, storage);
+    saveNeedsYouSavedFilter(key, "Second", alerts, storage);
+    expect(deleteNeedsYouSavedFilter(key, "Missing", storage)).toHaveLength(2);
+    expect(deleteNeedsYouSavedFilter(key, "First", storage)).toEqual([{ name: "Second", toolbar: alerts }]);
+    expect(loadNeedsYouSavedFilters(key, storage)).toEqual([{ name: "Second", toolbar: alerts }]);
+    expect(deleteNeedsYouSavedFilter(key, "Second", storage)).toEqual([]);
+    expect(loadNeedsYouSavedFilters(key, storage)).toEqual([]);
+    expect(deleteNeedsYouSavedFilter(null, "Second", storage)).toEqual([]);
+  });
+
+  it("reads unreadable saved filters as none, drops a broken entry and reads each toolbar field by field", () => {
+    const storage = memoryStorage();
+    const key = needsYouSavedFiltersStorageKey("company", "scott");
+    for (const broken of ["{not json", "null", "7", JSON.stringify({ name: "Not a list", toolbar: website }), JSON.stringify("text")]) {
+      storage.setItem(key!, broken);
+      expect(loadNeedsYouSavedFilters(key, storage)).toEqual([]);
+    }
+    storage.setItem(key!, JSON.stringify([
+      null, "text", 7, [], { name: "No toolbar" }, { name: "Toolbar is text", toolbar: "all" }, { toolbar: website }, { name: 7, toolbar: website }, { name: "  ", toolbar: website },
+      { name: " Kept ", toolbar: website, extra: true },
+      { name: "Kept", toolbar: alerts },
+      { name: "Unknown values", toolbar: { assignee: "user:", agentId: 7, project: { id: "", name: "Gone" }, groupBy: "severity" } },
+      { name: "Partly known", toolbar: { assignee: "company", project: { id: "project-web" }, groupBy: "agent" } },
+    ]));
+    expect(loadNeedsYouSavedFilters(key, storage)).toEqual([
+      { name: "Kept", toolbar: website },
+      { name: "Unknown values", toolbar: DEFAULT_NEEDS_YOU_TOOLBAR },
+      { name: "Partly known", toolbar: { ...DEFAULT_NEEDS_YOU_TOOLBAR, assignee: "company", groupBy: "agent" } },
+    ]);
+    // A save rewrites the list without the entries that could not be read.
+    expect(saveNeedsYouSavedFilter(key, "New", alerts, storage)).toHaveLength(4);
+    expect(JSON.parse(storage.values.get(key!)!)).toHaveLength(4);
+
+    const denied = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+    expect(loadNeedsYouSavedFilters(key, denied)).toEqual([]);
+    expect(saveNeedsYouSavedFilter(key, "Kept for this visit", website, denied)).toEqual([{ name: "Kept for this visit", toolbar: website }]);
+    expect(() => deleteNeedsYouSavedFilter(key, "Kept", denied)).not.toThrow();
+    expect(loadNeedsYouSavedFilters(key, null)).toEqual([]);
+  });
+
+  it("matches a toolbar to a saved one by assignee, agent, project id and grouping", () => {
+    expect(sameNeedsYouToolbar(website, { ...website, project: { id: "project-web", name: "Renamed" } })).toBe(true);
+    expect(sameNeedsYouToolbar(DEFAULT_NEEDS_YOU_TOOLBAR, { ...DEFAULT_NEEDS_YOU_TOOLBAR, assignee: "me" })).toBe(true);
+    expect(sameNeedsYouToolbar(website, { ...website, assignee: "me" })).toBe(false);
+    expect(sameNeedsYouToolbar(website, { ...website, agentId: "" })).toBe(false);
+    expect(sameNeedsYouToolbar(website, { ...website, project: null })).toBe(false);
+    expect(sameNeedsYouToolbar(website, { ...website, project: { id: "project-app", name: "Website" } })).toBe(false);
+    expect(sameNeedsYouToolbar(website, { ...website, groupBy: "type" })).toBe(false);
   });
 });

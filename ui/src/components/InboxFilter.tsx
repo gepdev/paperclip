@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-export function InboxFilter<T extends string>({ label, heading, value, options, onChange, defaultLabel, disabled }: {
+export function InboxFilter<T extends string>({ label, heading, value, options, onChange, defaultLabel, disabled, children }: {
   label: string;
   heading: string;
   value: T;
@@ -11,6 +12,8 @@ export function InboxFilter<T extends string>({ label, heading, value, options, 
   onChange: (value: T) => void;
   defaultLabel?: string;
   disabled?: boolean;
+  /** More menu entries, listed under the options. */
+  children?: ReactNode;
 }) {
   const selected = options.find(option => option.value === value);
   return <DropdownMenu>
@@ -27,6 +30,7 @@ export function InboxFilter<T extends string>({ label, heading, value, options, 
         <Check aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", value !== option.value && "opacity-0")} />
         <span className={cn("truncate", value === option.value && "font-medium")}>{option.label}</span>
       </DropdownMenuItem>)}
+      {children}
     </DropdownMenuContent>
   </DropdownMenu>;
 }

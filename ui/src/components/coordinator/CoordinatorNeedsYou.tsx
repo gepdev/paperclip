@@ -20,7 +20,7 @@ import { useAttentionCloseActions, useAttentionEveryoneAccess, useAttentionViewF
 import { useNavigate, useSearchParams } from "@/lib/router";
 import { queryKeys } from "@/lib/queryKeys";
 import { spatialNavigate } from "@/lib/spatial-transition";
-import { COORDINATOR_ASSIGNEE_PARAM, COORDINATOR_RECENT_DECISION_MS, DEFAULT_DECISION_HISTORY_SCOPE, coordinatorAssignee, coordinatorAssigneeNeedsEveryone, coordinatorAssigneeTarget, coordinatorAudienceKey, coordinatorCardDetail, coordinatorCardTitle, loadNeedsYouToolbar, needsYouToolbarStorageKey, openingCoordinatorAssignee, recentDecisionReceipts, saveNeedsYouToolbar, type CoordinatorAssignee, type NeedsYouGroup, type NeedsYouToolbar } from "@/lib/coordinator-attention";
+import { COORDINATOR_ASSIGNEE_PARAM, COORDINATOR_RECENT_DECISION_MS, DEFAULT_DECISION_HISTORY_SCOPE, coordinatorAssignee, coordinatorAssigneeNeedsEveryone, coordinatorAssigneeTarget, coordinatorAudienceKey, coordinatorCardDetail, coordinatorCardTitle, loadNeedsYouToolbar, needsYouSavedFiltersStorageKey, needsYouToolbarStorageKey, openingCoordinatorAssignee, recentDecisionReceipts, saveNeedsYouToolbar, type CoordinatorAssignee, type NeedsYouGroup, type NeedsYouToolbar } from "@/lib/coordinator-attention";
 import { attentionDetailLine, isInlineResolvable } from "@/lib/attention";
 import { ATTENTION_VIEW_PARAM, EMPTY_ATTENTION_VIEW_COUNTS, attentionAudienceLineNamesResponders, parseAttentionView } from "@/lib/attention-views";
 import { splitArchivedAttentionItems, splitStaleAttentionItems } from "@/lib/attention-close";
@@ -50,6 +50,7 @@ import { CoordinatorTaskMotion } from "./CoordinatorTaskCommitment";
 import { CoordinatorReviewPanel, needsYouArtifact, needsYouArtifactLabel, needsYouMentionedArtifact, type NeedsYouArtifact } from "./CoordinatorReviewPanel";
 import { BlockedTaskCardBody, RecoveryCardBody, ReviewTaskCardBody } from "./NeedsYouCardBodies";
 import { NEEDS_YOU_SECTIONS, NeedsYouPanelRow, needsYouSection, type NeedsYouSection } from "./NeedsYouCardKit";
+import { NeedsYouSavedFilters } from "./NeedsYouSavedFilters";
 import { NeedsYouAudience, NeedsYouReceiptCard, NeedsYouRequester, NeedsYouTaskLink, NeedsYouTypeLabel, needsYouTaskRef } from "./NeedsYouCardParts";
 import { CoordinatorNeedsYouSidePanel, needsYouReviewTab, needsYouReviewTabId, needsYouTabArtifact, type NeedsYouReviewPayload } from "./CoordinatorNeedsYouSidePanel";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
@@ -304,6 +305,14 @@ export function CoordinatorNeedsYou() {
     keepToolbar({ assignee: value });
     setView(target.view, target.forUserId);
   };
+  // A saved filter is the whole toolbar at once; an assignee the viewer may no longer open falls back as a kept one does.
+  const savedFiltersKey = needsYouSavedFiltersStorageKey(selectedCompanyId, userId);
+  const applySavedFilter = (saved: NeedsYouToolbar) => {
+    const next = openingCoordinatorAssignee(saved.assignee, mayOpenEveryone);
+    const target = coordinatorAssigneeTarget(next, userId);
+    keepToolbar({ ...saved, assignee: next });
+    setView(target.view, target.forUserId);
+  };
   const showHistory = () => changeFolder("history");
   // Cards whose artifact can open beside them: the + launcher lists these.
   const reviewable = useMemo(() => pendingItems.filter(item => !!needsYouArtifact(item)), [pendingItems]);
@@ -514,6 +523,8 @@ export function CoordinatorNeedsYou() {
         <InboxFilter<NeedsYouGroup> label="Group decisions" heading="Group by" value={groupBy} onChange={next => keepToolbar({ groupBy: next })}
           options={[{ value: "type", label: "By type" }, { value: "task", label: "By task" }, { value: "agent", label: "By agent" },
             { value: "project", label: "By project" }, { value: "none", label: "No grouping" }]} />
+        {!waitingOpen && assignee && <NeedsYouSavedFilters key={savedFiltersKey} storageKey={savedFiltersKey} current={{ ...toolbar, assignee }}
+          disabled={awaitingEveryone} onApply={applySavedFilter} />}
         {notifications.supported ? <Button variant="ghost" size="sm" aria-pressed={notifications.enabled} title="A browser notification when new items need you while this tab is in the background" onClick={() => void notifications.toggle()}>{notifications.enabled ? <Bell className="size-4" /> : <BellOff className="size-4" />}{notifications.enabled ? "Notifications on" : "Notify me"}</Button> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" data-attention-view-menu>View<ChevronDown className="size-4" /></Button></DropdownMenuTrigger>
