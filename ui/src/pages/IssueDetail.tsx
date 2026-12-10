@@ -23,6 +23,7 @@ import { WorkspaceRetryControl } from "../components/WorkspaceRetryButton";
 import { isLockedIssueStub, LockedIssueChip } from "@/components/LockedIssueChip";
 import { canManageIssuePrivacy } from "../lib/issuePrivacy";
 import { TextAttachmentContext } from "../context/TextAttachmentContext";
+import { TaskChangesContext } from "../context/TaskChangesContext";
 import { useTaskPluginPanels, taskPluginPanelActivationKey } from "@/hooks/useTaskPluginPanels";
 import { useTaskBrowsers, useBrowserArrivals } from "@/hooks/useTaskBrowsers";
 import { isPreviousServerStopCause, WorkspaceExportRecovery } from "../components/WorkspaceExportRecovery";
@@ -3373,6 +3374,8 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
   } | null>(null);
   const [openAttachment, setOpenAttachment] = useState<{ issueId: string; id: string; title: string; requestId: number } | null>(null);
   const [openSkill, setOpenSkill] = useState<{ id: string; name: string } | null>(null);
+  const [changesOpenRequest, setChangesOpenRequest] = useState<{ issueId: string; requestId: number } | null>(null);
+  const handleChangesOpened = useCallback(() => setChangesOpenRequest(null), []);
   const handleSkillOpened = useCallback((skillId: string) => {
     setOpenSkill((current) => current?.id === skillId ? null : current);
   }, []);
@@ -4282,6 +4285,12 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     setPanelVisible(true);
     if (isMobile) setMobilePropsOpen(true);
   }, [isMobile, issue?.id, panelBeforePlanOverrideIssueId, setPanelVisible, suppressPanelUntilPlan]);
+  const handleOpenChanges = useCallback(() => {
+    if (!issue?.id) return;
+    setChangesOpenRequest((previous) => ({ issueId: issue.id, requestId: (previous?.requestId ?? 0) + 1 }));
+    openTaskSidePanel();
+    if (isMobile) setMobilePropsOpen(true);
+  }, [issue?.id, openTaskSidePanel, isMobile]);
   const registerArtifactTab = useCallback(() => {
     if (!issue?.id) return;
     setArtifactsOpenRequest((previous) => ({
@@ -6525,6 +6534,8 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
               ? artifactsOpenRequest.requestId : undefined}
             onArtifactsOpened={handleArtifactsOpened}
             onAddComment={sendChangeComment}
+            changesOpenRequestId={!isMobile && changesOpenRequest?.issueId === panelIssue.id ? changesOpenRequest.requestId : undefined}
+            onChangesOpened={handleChangesOpened}
           />
         </IssueGalleryContext.Provider>,
         { contentMode: "full-bleed" },
@@ -6579,6 +6590,8 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     artifactsOpenRequest,
     handleArtifactsOpened,
     sendChangeComment,
+    changesOpenRequest,
+    handleChangesOpened,
     isMobile,
   ]);
 
@@ -8429,6 +8442,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
   return (
     <FileViewerProvider issueId={conversation && !conversation.issue ? "" : issue.id} enabled={fileViewerEnabled}>
       <AgentChatReadProvider issueId={issue.conversationAgentId && issue.conversationUserId === (currentUserId ?? "local-board") && (!conversation || conversation.issue) ? issue.id : undefined} companyId={issue.companyId} userId={currentUserId}>
+      <TaskChangesContext.Provider value={taskChatShellEnabled && !issue.conversationAgentId ? handleOpenChanges : null}>
       <TextAttachmentContext.Provider value={taskChatShellEnabled ? handleOpenTextAttachment : null}><IssueGalleryContext.Provider value={openIssueGallery}>
         <div
           data-task-chat-shell={taskChatShellEnabled ? "" : undefined}
@@ -9286,6 +9300,8 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
                     openSkillName={openSkill?.name ?? null}
                     onSkillOpened={handleSkillOpened}
                     onAddComment={sendChangeComment}
+                    changesOpenRequestId={isMobile && changesOpenRequest?.issueId === issue.id ? changesOpenRequest.requestId : undefined}
+                    onChangesOpened={handleChangesOpened}
                     documentDeepLink={
                       documentDeepLink?.issueId === issue.id
                         ? documentDeepLink
@@ -9363,6 +9379,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
           <ScrollToBottom />
         </div>
       </IssueGalleryContext.Provider></TextAttachmentContext.Provider>
+      </TaskChangesContext.Provider>
       </AgentChatReadProvider>
     </FileViewerProvider>
   );

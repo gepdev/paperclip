@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { TaskChangesContext } from "@/context/TaskChangesContext";
 import {
   clearDraft,
   loadStructuredDraft,
@@ -488,6 +489,7 @@ const OPERATION_LABEL: Record<string, string> = {
 };
 
 function WorkspaceChangeCard({ item }: { item: TaskChatWorkspaceChangeItem }) {
+  const openTaskChanges = useContext(TaskChangesContext);
   const [openPaths, setOpenPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [expanded, setExpanded] = useState(false);
   const visibleFiles = expanded ? item.files : item.files.slice(0, 5);
@@ -509,7 +511,17 @@ function WorkspaceChangeCard({ item }: { item: TaskChatWorkspaceChangeItem }) {
       testId="task-chat-workspace-change"
     >
       <div className="flex min-w-0 items-center gap-2 px-2 pb-1 text-xs text-muted-foreground">
-        <span>{summary}</span>
+        {openTaskChanges ? (
+          // The count opens the task's Changes tab: every turn's changes in one place.
+          <button
+            type="button"
+            className="underline-offset-2 hover:text-foreground hover:underline"
+            title="See all changes of this task"
+            onClick={openTaskChanges}
+          >
+            {summary}
+          </button>
+        ) : <span>{summary}</span>}
         <TaskChatDiffCounts added={item.totals.additions} removed={item.totals.deletions} />
         {item.files.length > 1 ? (
           <button

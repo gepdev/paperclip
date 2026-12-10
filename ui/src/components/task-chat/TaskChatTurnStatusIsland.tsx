@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -7,6 +7,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TaskChangesContext } from "@/context/TaskChangesContext";
 import type {
   TaskChatItem,
   TaskChatProtocolStep,
@@ -390,6 +391,7 @@ export interface TaskChatTurnStatusIslandProps {
 }
 
 export function TaskChatTurnStatusIsland({ model, defaultCollapsed, compact }: TaskChatTurnStatusIslandProps) {
+  const openTaskChanges = useContext(TaskChangesContext);
   const plan = model.segments.find((segment): segment is TaskChatTurnPlanSegment => segment.kind === "plan");
   const workspace = model.segments.find((segment): segment is WorkspaceSegment => segment.kind === "workspace_diff") ?? null;
   if (plan) {
@@ -398,7 +400,17 @@ export function TaskChatTurnStatusIsland({ model, defaultCollapsed, compact }: T
   if (!workspace) return null;
   return (
     <div className={ISLAND_CLASS_NAME} role="status" data-testid="task-chat-turn-status-island">
-      <WorkspaceStats workspace={workspace} />
+      {openTaskChanges ? (
+        // The count opens the task's Changes tab.
+        <button
+          type="button"
+          className="min-w-0 rounded-sm underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title="See all changes of this task"
+          onClick={openTaskChanges}
+        >
+          <WorkspaceStats workspace={workspace} />
+        </button>
+      ) : <WorkspaceStats workspace={workspace} />}
     </div>
   );
 }

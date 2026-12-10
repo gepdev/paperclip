@@ -151,6 +151,9 @@ export interface TaskSidePanelProps {
   onSkillOpened?: (skillId: string) => void;
   /** Sends an ordinary task comment; the Changes tab uses it for comments on a change. */
   onAddComment?: (body: string) => Promise<void>;
+  /** The chat asks the host to reveal the Changes tab. */
+  changesOpenRequestId?: number;
+  onChangesOpened?: () => void;
 }
 
 const EMPTY_ISSUE_DOCUMENTS: IssueDocument[] = [];
@@ -312,6 +315,8 @@ function TaskSidePanelForScope({
   openSkillName,
   onSkillOpened,
   onAddComment,
+  changesOpenRequestId,
+  onChangesOpened,
 }: TaskSidePanelProps) {
   const location = useLocation();
   const handleScroll = useScrollbarWhileScrolling();
@@ -448,6 +453,14 @@ function TaskSidePanelForScope({
     controller.openTab(taskPanelSkillTab(openSkillId, openSkillName ?? "Skill"));
     onSkillOpened?.(openSkillId);
   }, [controller.openTab, onSkillOpened, openSkillId, openSkillName]);
+
+  useEffect(() => {
+    if (changesOpenRequestId === undefined) return;
+    if (coordinatorWorkspaceEnabled) userInteractedRef.current = true;
+    setLauncherOpen(false);
+    controller.openTab(taskPanelChangesTab());
+    onChangesOpened?.();
+  }, [changesOpenRequestId, controller.openTab, onChangesOpened]);
 
   useEffect(() => {
     if (!subtasksAvailable) {
