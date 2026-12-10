@@ -4724,6 +4724,42 @@ html:has(.design-proposal-theme) [data-slot="card-title"] { color: var(--foregro
   height: var(--task-list-header-height);
   background: var(--task-list-surface);
 }
+/* Bulk selection. A list that offers it reserves a gutter before its rows and
+   header; each checkbox sits in that gutter, above the link that covers the row
+   (the link rises to z-index 10 while it has keyboard focus). */
+.task-list-viewport[data-selectable="true"] { --task-list-select-space: calc(var(--task-row-control-size) + var(--task-row-gap)); }
+.task-list-viewport[data-selectable="true"] :is(.task-list-column-header, .task-row-refreshed[data-columns="all"]) {
+  position: relative;
+  padding-inline-start: calc(var(--task-row-padding-inline) + var(--task-list-select-space));
+}
+[data-slot="task-row-select"] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 11;
+  display: flex;
+  width: calc(var(--task-row-padding-inline) + var(--task-list-select-space));
+}
+.task-row-select-target {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: var(--task-row-gap);
+  cursor: pointer;
+}
+.task-row-checkbox {
+  width: var(--task-row-control-size);
+  height: var(--task-row-control-size);
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.task-row-checkbox:focus-visible {
+  outline: var(--task-row-focus-width) solid var(--task-row-focus-color);
+  outline-offset: var(--task-row-rule-width);
+}
+.task-row-refreshed:has(.task-row-checkbox:checked) { background: var(--task-row-surface-selected); }
 .task-list-settings-trigger { color: var(--muted-foreground); }
 .task-list-settings-trigger:is(:hover, [data-state="open"]) { background: var(--muted-highlight); color: var(--foreground); }
 .task-list-options {

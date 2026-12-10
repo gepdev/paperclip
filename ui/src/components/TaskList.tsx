@@ -6,6 +6,7 @@ import { issueFilterLabel, issueUpdatedTime } from "../lib/issue-filters";
 import { paperclipHumanAvatarUrl } from "../lib/issue-chat-human-author";
 import { defaultTaskListColumns, defaultTaskListSort, isTaskListColumnSort, taskListOrderToIssueSort, type TaskListColumnId, type TaskListSort, type TaskListOrder } from "../lib/task-list";
 import { sortIssues } from "../lib/issue-sort";
+import { taskSelectionState, toggleAllTaskSelection, toggleTaskSelection } from "../lib/task-selection";
 import { timeAgo } from "../lib/timeAgo";
 import { formatCents } from "../lib/utils";
 import { IssueRow, type IssueRowArchiveAction, type IssueRowDensity } from "./IssueRow";
@@ -70,7 +71,7 @@ function TaskChatPreload({ companyId, refs }: { companyId: string; refs: readonl
 }
 
 /** Opt-in collection built from the reviewed row, hierarchy and column primitives. */
-export function TaskList({ items, allItems = items, initialColumns = defaultTaskListColumns, density = "comfortable", collapsedIds, onCollapsedIdsChange, groupBy = "none", emptyState, issueLinkState, collectionKey, preferenceLocation, sort: controlledSort, onSortChange, preloadCompanyId, getArchiveAction, costs, onCostShownChange }: {
+export function TaskList({ items, allItems = items, initialColumns = defaultTaskListColumns, density = "comfortable", collapsedIds, onCollapsedIdsChange, groupBy = "none", emptyState, issueLinkState, collectionKey, preferenceLocation, sort: controlledSort, onSortChange, preloadCompanyId, getArchiveAction, costs, onCostShownChange, selection }: {
   items: readonly TaskListItem[];
   allItems?: readonly TaskListItem[];
   initialColumns?: readonly TaskListColumnId[];
@@ -92,6 +93,8 @@ export function TaskList({ items, allItems = items, initialColumns = defaultTask
   costs?: ReadonlyMap<string, number>;
   /** Tells the page whether the Cost column is shown, so it reads costs only then. */
   onCostShownChange?: (shown: boolean) => void;
+  /** A checkbox before each row and one in the header for all rows. The page owns the selected ids. */
+  selection?: { ids: ReadonlySet<string>; onChange: (ids: ReadonlySet<string>) => void };
 }) {
   const localKey = useId();
   const preferences = useTaskListColumnPreferences(preferenceLocation, initialColumns);
@@ -143,6 +146,8 @@ export function TaskList({ items, allItems = items, initialColumns = defaultTask
         <IssueRow
           issue={issue} presentation="task" appearance="refreshed" density={density} issueLinkState={issueLinkState}
           archiveAction={getArchiveAction?.(issue)}
+          selectionControl={selection ? <label className="task-row-select-target"><input type="checkbox" className="task-row-checkbox" aria-label={`Select ${issue.identifier ?? "task"}: ${issue.title}`}
+            checked={selection.ids.has(issue.id)} onChange={event => selection.onChange(toggleTaskSelection(selection.ids, issue.id, event.target.checked))} /></label> : undefined}
           unreadState={item.unread ? "visible" : "hidden"}
           treeGuides={depth} chevronInGuide={depth > 0 && children.length > 0}
           leadingControl={children.length ? (
@@ -190,9 +195,13 @@ export function TaskList({ items, allItems = items, initialColumns = defaultTask
     for (const groupRoots of groups.values()) for (const root of groupRoots) yield* branch(root);
   }
   const preloadRefs = preloadCompanyId ? topRenderedTaskRefs(displayedRows(), renderedIds, CHAT_BOOTSTRAP_PRELOAD_LIMIT) : [];
+  const selectionState = selection ? taskSelectionState(selection.ids, rowIds) : "none";
   return (
-    <TaskListViewport visibleColumns={columns} columnOrder={columnOrder} controls={<TaskListColumnSettings visibleColumns={columns} onVisibleColumnsChange={updateColumns} onColumnOrderChange={setColumnOrder} onResetDefaults={() => setSort(undefined)} />}>
-      <TaskListColumnHeader sort={sort && isTaskListColumnSort(sort) ? sort : undefined} onSortChange={setSort} onColumnOrderChange={setColumnOrder} />
+    <TaskListViewport visibleColumns={columns} columnOrder={columnOrder} selectable={Boolean(selection)} controls={<TaskListColumnSettings visibleColumns={columns} onVisibleColumnsChange={updateColumns} onColumnOrderChange={setColumnOrder} onResetDefaults={() => setSort(undefined)} />}>
+      <TaskListColumnHeader sort={sort && isTaskListColumnSort(sort) ? sort : undefined} onSortChange={setSort} onColumnOrderChange={setColumnOrder}
+        selectAll={selection ? <label className="task-row-select-target"><input type="checkbox" className="task-row-checkbox" aria-label="Select all tasks"
+          checked={selectionState === "all"} ref={element => { if (element) element.indeterminate = selectionState === "some"; }}
+          onChange={event => selection.onChange(toggleAllTaskSelection(selection.ids, rowIds, event.target.checked))} /></label> : undefined} />
       {items.length === 0 ? emptyState : (
         <div aria-label={`${density} task list`}>
           {[...groups].map(([label, groupRoots]) => groupRoots.some(issue => renderedIds.has(issue.id)) ? (

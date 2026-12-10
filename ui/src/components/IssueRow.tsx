@@ -50,6 +50,8 @@ export interface IssueRowProps {
   columnValues?: TaskRowColumnValues;
   /** Interactive disclosure or selection control before the canonical status glyph. */
   leadingControl?: ReactNode;
+  /** Bulk-selection checkbox of a refreshed task row, in the gutter its list reserves. */
+  selectionControl?: ReactNode;
   /** Optional status override; defaults to the task's shared StatusIcon. */
   statusSlot?: ReactNode;
   /** Stable metadata slot before the task's optional collection columns. */
@@ -158,6 +160,7 @@ export function IssueRow({
   stableLayout = false,
   columnValues,
   leadingControl,
+  selectionControl,
   statusSlot,
   metadata,
   actions,
@@ -348,6 +351,7 @@ export function IssueRow({
             className,
           )}
         >
+          {refreshed && selectionControl ? <span role={columnValues ? "cell" : undefined} data-slot="task-row-select">{selectionControl}</span> : null}
           {taskLink}
 
           {showUnreadSlot ? (

@@ -16,7 +16,7 @@ export type { TaskListColumnId, TaskListSort } from "../lib/task-list";
 const ColumnContext = createContext({ columns: defaultTaskListColumns, order: allTaskListColumns });
 export const useTaskListColumns = () => useContext(ColumnContext).columns;
 
-function columnLayout(visibleColumns: readonly TaskListColumnId[], hasControls: boolean): CSSProperties {
+function columnLayout(visibleColumns: readonly TaskListColumnId[], hasControls: boolean, selectable: boolean): CSSProperties {
   const columns = visibleColumns.map(id => taskListColumns.find(column => column.id === id)!);
   const hasTitle = visibleColumns.includes("task");
   const leadingWidth = hasTitle ? "var(--task-list-column-status)" : "var(--task-row-control-size)";
@@ -26,24 +26,26 @@ function columnLayout(visibleColumns: readonly TaskListColumnId[], hasControls: 
   return {
     "--task-list-columns": tracks.join(" "),
     "--task-list-task-start": hasTitle ? taskListColumnStart(visibleColumns, "task") : 1,
-    "--task-list-min-width": `calc(${widths.join(" + ")} + var(--task-row-gap) * ${widths.length - 1} + var(--task-row-padding-inline) * 2${hasControls ? " + var(--task-list-controls-width)" : ""})`,
+    "--task-list-min-width": `calc(${widths.join(" + ")} + var(--task-row-gap) * ${widths.length - 1} + var(--task-row-padding-inline) * 2${hasControls ? " + var(--task-list-controls-width)" : ""}${selectable ? " + var(--task-list-select-space)" : ""})`,
     "--task-list-controls-space": hasControls ? "var(--task-list-controls-width)" : "var(--task-list-no-controls-space)",
   } as CSSProperties;
 }
 
 /** Shared collection viewport: fades only the edges with content beyond them. */
-export function TaskListViewport({ children, visibleColumns = defaultTaskListColumns, columnOrder = allTaskListColumns, controls }: {
+export function TaskListViewport({ children, visibleColumns = defaultTaskListColumns, columnOrder = allTaskListColumns, controls, selectable = false }: {
   children: ReactNode;
   visibleColumns?: readonly TaskListColumnId[];
   columnOrder?: readonly TaskListColumnId[];
   controls?: ReactNode;
+  /** Reserve the gutter before the rows and the header for their selection checkboxes. */
+  selectable?: boolean;
 }) {
   const { scrollRef, contentRef, edges } = useHorizontalScrollEdges();
   const orderedColumns = columnOrder.filter(id => visibleColumns.includes(id));
 
   return (
     <ColumnContext.Provider value={{ columns: orderedColumns, order: columnOrder }}>
-      <div role="table" aria-label="Task list" data-slot="task-list-viewport" data-overflow-left={edges.left} data-overflow-right={edges.right} className="task-list-viewport" style={columnLayout(orderedColumns, Boolean(controls))}>
+      <div role="table" aria-label="Task list" data-slot="task-list-viewport" data-overflow-left={edges.left} data-overflow-right={edges.right} data-selectable={selectable || undefined} className="task-list-viewport" style={columnLayout(orderedColumns, Boolean(controls), selectable)}>
         <div ref={scrollRef} role="region" aria-label="Task list columns" tabIndex={0} className="task-list-columns-scroll">
           <div ref={contentRef} className="task-list-columns-content">{children}</div>
         </div>
@@ -117,10 +119,12 @@ function SortableColumnHeader({ id, label, start, sort, onSortChange, onColumnOr
   );
 }
 
-export function TaskListColumnHeader({ sort, onSortChange, onColumnOrderChange }: {
+export function TaskListColumnHeader({ sort, onSortChange, onColumnOrderChange, selectAll }: {
   sort?: TaskListSort;
   onSortChange?: (sort: TaskListSort) => void;
   onColumnOrderChange?: (columns: readonly TaskListColumnId[]) => void;
+  /** The checkbox that selects every row, in a selectable viewport. */
+  selectAll?: ReactNode;
 }) {
   const { columns, order } = useContext(ColumnContext);
   const helpId = useId();
@@ -135,6 +139,7 @@ export function TaskListColumnHeader({ sort, onSortChange, onColumnOrderChange }
       <span id={helpId} className="sr-only">Drag to reorder columns, or use Alt plus Left or Right Arrow. Click to sort.</span>
       <SortableContext items={[...columns]} strategy={horizontalListSortingStrategy}>
         <div role="row" data-slot="task-list-column-header" className="task-list-column-header">
+          {selectAll ? <span role="columnheader" data-slot="task-row-select">{selectAll}</span> : null}
           {!columns.includes("task") ? <span role="columnheader" aria-label="Task hierarchy" /> : null}
           {columns.map(id => <SortableColumnHeader key={id} id={id} label={taskListColumns.find(column => column.id === id)!.label} start={taskListColumnStart(columns, id)} sort={sort} onSortChange={onSortChange} onColumnOrderChange={onColumnOrderChange} helpId={helpId} />)}
         </div>

@@ -14,6 +14,7 @@ import { issuesApi } from "@/api/issues";
 import { CoordinatorBoardSkeleton, CoordinatorRowsSkeleton } from "@/components/coordinator/CoordinatorSkeletons";
 import { EmptyState } from "@/components/EmptyState";
 import { KanbanBoard } from "@/components/KanbanBoard";
+import { TaskBulkActionBar } from "@/components/TaskBulkActionBar";
 import { TaskList, type TaskListItem } from "@/components/TaskList";
 import { TaskListToolbar } from "@/components/TaskListToolbar";
 import { TruncatedTextMarqueeProvider } from "@/components/TruncatedText";
@@ -25,18 +26,20 @@ import { useDialogActions } from "@/context/DialogContext";
 import { useTaskListCollection } from "@/hooks/useTaskListCollection";
 import { useTaskArchiveAction } from "@/hooks/useTaskArchiveAction";
 import { useIssueRowDetails } from "@/hooks/useIssueRowDetails";
+import { useTaskBulkActions } from "@/hooks/useTaskBulkActions";
 import { useTaskListCosts } from "@/hooks/useTaskListCosts";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "@/hooks/useSharedPolling";
 import { collectLiveIssueIds } from "@/lib/liveIssueIds";
 import { formatUserLabel } from "@/lib/assignees";
-import { buildCompanyUserProfileMap } from "@/lib/company-members";
+import { buildCompanyUserInlineOptions, buildCompanyUserProfileMap, isAgentTaskTarget } from "@/lib/company-members";
 import { coordinatorAttentionTasksQueryKey } from "@/lib/coordinator-attention";
 import { createIssueDetailLocationState } from "@/lib/issueDetailBreadcrumb";
 import { defaultIssueFilterState, issueUpdatedServerBefore, readIssueUpdatedParams, writeIssueUpdatedParams, type IssueFilterState } from "@/lib/issue-filters";
 import { queryKeys } from "@/lib/queryKeys";
 import { useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import { loadTaskListView, saveTaskListView, taskListViews, taskListViewStorageKey, type TaskListView } from "@/lib/task-list-views";
+import { currentTaskSelection, emptyTaskSelection } from "@/lib/task-selection";
 import { normalizeTaskViewKey, ORGANIZATION_SCOPED_PARAMS, taskView } from "@/lib/task-views";
 import type { Issue } from "@paperclipai/shared";
 
@@ -210,10 +213,11 @@ export function CoordinatorTasks({ viewControl }: { viewControl?: ReactNode } = 
     assigneeAgent: agentById.get(issue.assigneeAgentId ?? ""),
     assigneeUserAvatarUrl: users.get(issue.assigneeUserId ?? "")?.image,
   }));
+  const liveIssueIds = collectLiveIssueIds(liveRuns.data, records);
   const collection = useTaskListCollection({ items, companyId, userId, query, onQueryChange: setQuery, view: needsAttention ? "all" : view,
     layout, onLayoutChange: setLayout,
     searchMode: "server",
-    liveIssueIds: collectLiveIssueIds(liveRuns.data, records),
+    liveIssueIds,
     viewStorageKey,
     initialFilters: { labels: params.getAll("label").filter(Boolean), assignees: params.getAll("assignee"), statuses: initialStatuses, routineTasksOnly, ...urlUpdatedFilter },
   });
@@ -281,6 +285,15 @@ export function CoordinatorTasks({ viewControl }: { viewControl?: ReactNode } = 
     recordsWithContext,
   );
   const enrichItem = (item: TaskListItem): TaskListItem => ({ ...item, issue: enrichIssueRow(item.issue) });
+  const listItems = needsAttention ? collection.matchingItems : collection.visibleItems;
+  const collectionKey = JSON.stringify([companyId, userId, needsAttention, deferredQuery, participantAgentId, workspaceIds, collection.view, archivedView, collection.filters]);
+  // A selection belongs to one view, filter and search of the list layout, and is dropped when any of them changes.
+  const selectionKey = `${collection.layout}:${collectionKey}`;
+  const [selection, setSelection] = useState(emptyTaskSelection);
+  if (selection.ids.size && selection.key !== selectionKey) setSelection(emptyTaskSelection);
+  const selectedIds = currentTaskSelection(selection, selectionKey, listItems.map(item => item.issue.id));
+  const setSelectedIds = (ids: ReadonlySet<string>) => setSelection({ key: selectionKey, ids });
+  const bulk = useTaskBulkActions({ companyId, selectedIds, liveIssueIds, onSelectionChange: setSelectedIds });
   const [costShown, setCostShown] = useState(false);
   const costs = useTaskListCosts(companyId, items.map(item => item.issue.id), costShown && collection.layout === "list" && collection.matchingItems.length > 0 && !pending && !error);
   const narrowed = query || collection.activeFilterCount || view === "inbox" || view === "unread";
@@ -311,14 +324,19 @@ export function CoordinatorTasks({ viewControl }: { viewControl?: ReactNode } = 
     {costs.error ? <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span>Task costs couldn’t load.</span><Button variant="ghost" size="sm" onClick={costs.retry}>Retry</Button></div> : null}
     {pending ? collection.layout === "board" ? <CoordinatorBoardSkeleton label="Loading tasks" /> : <CoordinatorRowsSkeleton label="Loading tasks" rows={9} className="design-task-list-panel" /> : !error && <>
       <div hidden={collection.layout !== "list"} className="design-task-list-panel">{collection.matchingItems.length ? <TaskList key={companyId}
-        items={(needsAttention ? collection.matchingItems : collection.visibleItems).map(enrichItem)} allItems={collection.companyItems.map(enrichItem)}
+        items={listItems.map(enrichItem)} allItems={collection.companyItems.map(enrichItem)}
+        selection={{ ids: selectedIds, onChange: setSelectedIds }}
         preferenceLocation={userId ? { companyId, collectionKey: `coordinator-tasks:${userId}` } : undefined}
-        collectionKey={JSON.stringify([companyId, userId, needsAttention, deferredQuery, participantAgentId, workspaceIds, collection.view, archivedView, collection.filters])}
+        collectionKey={collectionKey}
         sort={sort} onSortChange={setSort} preloadCompanyId={collection.layout === "list" ? companyId : null}
         getArchiveAction={getArchiveAction} costs={costs.byId} onCostShownChange={setCostShown} issueLinkState={issueLinkState} collapsedIds={collection.collapsedIds} onCollapsedIdsChange={collection.setCollapsedIds} /> : empty}</div>
       {collection.layout === "board" ? collection.matchingItems.length
         ? <KanbanBoard showOverflowFades issues={collection.matchingItems.map(item => enrichIssueRow(item.issue))} agents={agents.data} onUpdateIssue={(id, data) => update.mutate({ id, data })} /> : empty : null}
       {!needsAttention && tasks.hasNextPage ? <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span>{view === "unread" ? unreadIds.size : items.length} tasks loaded. Load more to include them in filters.</span><Button variant="outline" size="sm" disabled={tasks.isFetchingNextPage} onClick={() => void tasks.fetchNextPage()}>{tasks.isFetchingNextPage ? "Loading…" : "Load more tasks"}</Button></div> : null}
+      {collection.layout === "list" && selectedIds.size ? <TaskBulkActionBar count={selectedIds.size} busy={bulk.busy}
+        agents={(agents.data ?? []).filter(isAgentTaskTarget).map(agent => ({ value: `agent:${agent.id}`, label: agent.name })).sort((a, b) => a.label.localeCompare(b.label))}
+        people={buildCompanyUserInlineOptions(directory.data?.users).map(option => ({ value: option.id, label: option.label }))}
+        onSetStatus={status => void bulk.setStatus(status)} onAssign={assignee => void bulk.assign(assignee)} onClear={() => setSelection(emptyTaskSelection)} /> : null}
     </>}
   </section></TruncatedTextMarqueeProvider></FlyoutAppearanceProvider>;
 }
