@@ -1,12 +1,15 @@
 import { and, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { agentWakeupRequests, heartbeatRuns, issues, type Db } from "@paperclipai/db";
+import { SUPPRESSED_DISPOSITION_REPAIR_CODE } from "./suppressed-disposition-repair.js";
 
 const UNSTARTED_SUPERSEDED_RUN_CODES = ["recovery_no_longer_needed", "issue_closed_before_start", "issue_execution_lock_changed"];
 
 export function taskAttemptCondition(run: { status: SQL | typeof heartbeatRuns.status; startedAt: SQL | typeof heartbeatRuns.startedAt;
   errorCode: SQL | typeof heartbeatRuns.errorCode } = heartbeatRuns) {
-  return sql`not (${run.status} = 'cancelled' and ${run.startedAt} is null
-    and coalesce(${run.errorCode}, '') in (${sql.join(UNSTARTED_SUPERSEDED_RUN_CODES.map(code => sql`${code}`), sql`, `)}))`;
+  // A disposition repair the dispatch gate cancelled is marked started, yet its adapter was never called.
+  return sql`not (${run.status} = 'cancelled' and (coalesce(${run.errorCode}, '') = ${SUPPRESSED_DISPOSITION_REPAIR_CODE}
+    or (${run.startedAt} is null
+      and coalesce(${run.errorCode}, '') in (${sql.join(UNSTARTED_SUPERSEDED_RUN_CODES.map(code => sql`${code}`), sql`, `)}))))`;
 }
 
 export function liveExecutionOwnerCondition(companyId: string, issueId: SQL | string) {
