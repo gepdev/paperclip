@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { TaskViewsMenu } from "@/components/TaskViewsMenu";
 import { Button } from "@/components/ui/button";
 import { useCompany } from "@/context/CompanyContext";
 import { useDialogActions } from "@/context/DialogContext";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
+import { addSavedTaskView, loadSavedTaskViews, removeSavedTaskView, saveSavedTaskViews, savedTaskViewSearch, savedTaskViewsStorageKey, type SavedTaskView } from "@/lib/saved-task-views";
 import { loadTaskListView, taskListViewStorageKey } from "@/lib/task-list-views";
 import { DEFAULT_TASK_VIEW, ORGANIZATION_SCOPED_PARAMS, normalizeTaskViewKey, resolveInitialTaskView, taskView, type TaskViewKey } from "@/lib/task-views";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "@/lib/router";
@@ -41,12 +42,24 @@ export function CoordinatorTaskViews() {
     try { localStorage.setItem(key, view); } catch {}
     setPreference(current => current.key === key && current.view === view ? current : { key, view });
   }, [key, loaded, userId, selectedCompanyId, view]);
+  const savedKey = savedTaskViewsStorageKey(selectedCompanyId, userId);
+  const storedViews = useMemo(() => loadSavedTaskViews(savedKey), [savedKey]);
+  const [changedViews, setChangedViews] = useState<{ key: string; views: readonly SavedTaskView[] }>();
   if ((loaded || organizationScoped) && params.get("view") !== view) {
     const next = new URLSearchParams(params);
     next.set("view", view);
     return <Navigate to={`/issues?${next.toString()}${location.hash}`} replace />;
   }
-  const views = <TaskViewsMenu coordinator value={view} onChange={next => navigate(`/issues?view=${next}`)} />;
+  const savedViews = changedViews?.key === savedKey ? changedViews.views : storedViews;
+  const setSavedViews = (next: readonly SavedTaskView[]) => { saveSavedTaskViews(savedKey, next); setChangedViews({ key: savedKey, views: next }); };
+  const currentSearch = savedTaskViewSearch(params);
+  const views = <TaskViewsMenu coordinator value={view} onChange={next => navigate(`/issues?view=${next}`)} saved={loaded && selectedCompanyId ? {
+    views: savedViews,
+    activeId: savedViews.find(saved => saved.search === currentSearch)?.id,
+    onOpen: saved => navigate(`/issues?${saved.search}`),
+    onSave: name => setSavedViews(addSavedTaskView(savedViews, name, params)),
+    onDelete: saved => setSavedViews(removeSavedTaskView(savedViews, saved.id)),
+  } : undefined} />;
   if (definition.surface === "issues") return <CoordinatorTasks viewControl={views} />;
   return <section className="coordinator-task-list" aria-label="Tasks"><Inbox
     tab={definition.inboxTab}
