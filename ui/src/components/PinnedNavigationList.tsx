@@ -6,13 +6,11 @@ import { GripVertical, PinOff } from "lucide-react";
 import { RecentTaskNavItem } from "./RecentTaskNavItem";
 import { SidebarNavItem } from "./SidebarNavItem";
 import { cn } from "@/lib/utils";
-import type { Project } from "@paperclipai/shared";
-import { SidebarProjectTasks } from "./SidebarProjectTasks";
 
-export type PinnedNavigationItem = { key: string; label: string } & (
-  | { project: Pick<Project, "id" | "companyId" | "name"> }
-  | { project?: never; to: string; icon: ReactNode; task?: { id: string; identifier: string | null; isUnreadForMe?: boolean } }
-);
+export type PinnedNavigationItem = {
+  key: string; label: string; to: string; icon: ReactNode;
+  task?: { id: string; identifier: string | null; isUnreadForMe?: boolean };
+};
 
 /** Keep this row mounted when a pin is toggled so its controls retain focus. */
 export function SortablePinnedRow({ id, label, disabled = false, className, handleClassName, handleIconClassName, children, ...props }: Omit<ComponentPropsWithoutRef<"div">, "id" | "children"> & {
@@ -32,7 +30,7 @@ export function SortablePinnedRow({ id, label, disabled = false, className, hand
   </div>;
 }
 
-function PinnedItem({ item, userId, onUnpin }: { item: PinnedNavigationItem; userId?: string | null; onUnpin: (key: string) => void }) {
+function PinnedItem({ item, onUnpin }: { item: PinnedNavigationItem; onUnpin: (key: string) => void }) {
   const rowClassName = "design-sidebar-item design-sidebar-pinned-item";
   const row = (primary: ReactNode, handle: ReactNode) => <div className="design-sidebar-pinned-row relative">
     {primary}
@@ -44,10 +42,6 @@ function PinnedItem({ item, userId, onUnpin }: { item: PinnedNavigationItem; use
   return <SortablePinnedRow id={item.key} label={item.label} className="relative"
     handleClassName="right-3 size-7" handleIconClassName="size-3.5">
     {handle => {
-      if (item.project) {
-        return <SidebarProjectTasks project={item.project} userId={userId} className={rowClassName}
-          renderRow={toggle => row(toggle, handle)} />;
-      }
       const link = { to: item.to, label: item.label, iconNode: item.icon, className: rowClassName };
       return row(item.task ? <RecentTaskNavItem {...link} task={item.task} /> : <SidebarNavItem {...link} />, handle);
     }}
@@ -73,10 +67,10 @@ export function SortablePinnedList({ keys, onReorder, children }: {
   </DndContext>;
 }
 
-export function PinnedNavigationList({ items, userId, onReorder, onUnpin }: {
-  items: PinnedNavigationItem[]; userId?: string | null; onReorder: (keys: string[]) => void; onUnpin: (key: string) => void;
+export function PinnedNavigationList({ items, onReorder, onUnpin }: {
+  items: PinnedNavigationItem[]; onReorder: (keys: string[]) => void; onUnpin: (key: string) => void;
 }) {
   return <SortablePinnedList keys={items.map(item => item.key)} onReorder={onReorder}>
-    {items.map(item => <PinnedItem key={item.key} item={item} userId={userId} onUnpin={onUnpin} />)}
+    {items.map(item => <PinnedItem key={item.key} item={item} onUnpin={onUnpin} />)}
   </SortablePinnedList>;
 }
