@@ -4358,6 +4358,7 @@ span.paperclip-mention-chip[data-mention-kind="external-object"] {
   --task-list-column-parent: calc(var(--spacing) * 36);
   --task-list-column-tags: calc(var(--spacing) * 32);
   --task-list-column-updated: calc(var(--spacing) * 26);
+  --task-list-column-cost: calc(var(--spacing) * 22);
   --task-list-column-worktree: calc(var(--spacing) * 38);
   --task-list-detail-columns: var(--task-list-column-task-id) var(--task-list-column-created-by) var(--task-list-column-assignee) var(--task-list-column-project) var(--task-list-column-parent) var(--task-list-column-tags) var(--task-list-column-worktree) var(--task-list-column-updated);
   --task-list-columns: var(--task-list-column-status) minmax(var(--task-list-column-title-min), 1fr) var(--task-list-detail-columns);
@@ -4676,6 +4677,7 @@ html:has(.design-proposal-theme) [data-slot="card-title"] { color: var(--foregro
   background-color: var(--task-row-tag-background);
   border-color: var(--task-row-tag-background);
 }
+.task-row-columns [data-column="cost"] { font-variant-numeric: tabular-nums; }
 .task-row-columns :is([data-column="taskId"], [data-column="worktree"]),
 .task-row-columns [data-column="parentTask"] .font-mono {
   font-family: var(--task-row-font-mono);

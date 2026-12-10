@@ -85,6 +85,12 @@ export interface IssueCostSummary {
   runtimeMs: number;
 }
 
+/** Ledger cost of one task with its subtasks: the cost part of IssueCostSummary. */
+export interface IssueTreeCost {
+  issueId: string;
+  costCents: number;
+}
+
 export interface CostByUser {
   /** The run's recorded responsible user; null means unattributed. */
   userId: string | null;

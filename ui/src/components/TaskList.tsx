@@ -1,4 +1,4 @@
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import type { Issue } from "@paperclipai/shared";
 import { ChevronDown, ChevronRight, GitBranch } from "lucide-react";
 import { buildIssueTree } from "../lib/issue-tree";
@@ -7,6 +7,7 @@ import { paperclipHumanAvatarUrl } from "../lib/issue-chat-human-author";
 import { defaultTaskListColumns, defaultTaskListSort, isTaskListColumnSort, taskListOrderToIssueSort, type TaskListColumnId, type TaskListSort, type TaskListOrder } from "../lib/task-list";
 import { sortIssues } from "../lib/issue-sort";
 import { timeAgo } from "../lib/timeAgo";
+import { formatCents } from "../lib/utils";
 import { IssueRow, type IssueRowArchiveAction, type IssueRowDensity } from "./IssueRow";
 import { IssueGroupHeader } from "./IssueGroupHeader";
 import { TaskListColumnHeader, TaskListColumnSettings, TaskListViewport } from "./TaskListColumns";
@@ -69,7 +70,7 @@ function TaskChatPreload({ companyId, refs }: { companyId: string; refs: readonl
 }
 
 /** Opt-in collection built from the reviewed row, hierarchy and column primitives. */
-export function TaskList({ items, allItems = items, initialColumns = defaultTaskListColumns, density = "comfortable", collapsedIds, onCollapsedIdsChange, groupBy = "none", emptyState, issueLinkState, collectionKey, preferenceLocation, sort: controlledSort, onSortChange, preloadCompanyId, getArchiveAction }: {
+export function TaskList({ items, allItems = items, initialColumns = defaultTaskListColumns, density = "comfortable", collapsedIds, onCollapsedIdsChange, groupBy = "none", emptyState, issueLinkState, collectionKey, preferenceLocation, sort: controlledSort, onSortChange, preloadCompanyId, getArchiveAction, costs, onCostShownChange }: {
   items: readonly TaskListItem[];
   allItems?: readonly TaskListItem[];
   initialColumns?: readonly TaskListColumnId[];
@@ -87,9 +88,18 @@ export function TaskList({ items, allItems = items, initialColumns = defaultTask
   /** Preload the chat of the top rows for this company. Only a page's main task list sets this. */
   preloadCompanyId?: string | null;
   getArchiveAction?: (issue: Issue) => IssueRowArchiveAction | undefined;
+  /** Ledger cost in cents by task id. A list without it does not offer the Cost column. */
+  costs?: ReadonlyMap<string, number>;
+  /** Tells the page whether the Cost column is shown, so it reads costs only then. */
+  onCostShownChange?: (shown: boolean) => void;
 }) {
   const localKey = useId();
-  const { columns, order: columnOrder, setColumns, setOrder: setColumnOrder } = useTaskListColumnPreferences(preferenceLocation, initialColumns);
+  const preferences = useTaskListColumnPreferences(preferenceLocation, initialColumns);
+  const { setColumns, setOrder: setColumnOrder } = preferences;
+  const columns = costs ? preferences.columns : preferences.columns.filter(id => id !== "cost");
+  const columnOrder = costs ? preferences.order : preferences.order.filter(id => id !== "cost");
+  const costShown = columns.includes("cost");
+  useEffect(() => { onCostShownChange?.(costShown); }, [costShown]);
   const [localSort, setLocalSort] = useState<TaskListSort>();
   const sort = controlledSort ?? (onSortChange ? undefined : localSort);
   const setSort = (next: TaskListSort | undefined) => {
@@ -157,6 +167,7 @@ export function TaskList({ items, allItems = items, initialColumns = defaultTask
             parentTask: parent ? <span><span className="font-mono">{parent.identifier}</span> {parent.title}</span> : undefined,
             tags: issue.labels?.length ? <span className="inline-flex items-center gap-1">{issue.labels.map(label => <Badge key={label.id} variant="secondary" className="shrink-0 px-1.5 py-0">{label.name}</Badge>)}</span> : undefined,
             worktree: branch ? <span className="inline-flex items-center gap-1.5"><GitBranch className="size-3 shrink-0" aria-hidden />{branch}</span> : undefined,
+            cost: costShown && costs?.has(issue.id) ? formatCents(costs.get(issue.id)!) : undefined,
             lastUpdated: timeAgo(issueUpdatedTime(issue)),
           }}
         />

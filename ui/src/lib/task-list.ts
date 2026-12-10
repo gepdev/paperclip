@@ -10,12 +10,15 @@ export const taskListColumns = [
   { id: "parentTask", label: "Parent Task", width: "var(--task-list-column-parent)" },
   { id: "tags", label: "Tags", width: "var(--task-list-column-tags)" },
   { id: "worktree", label: "Worktree", width: "var(--task-list-column-worktree)" },
+  { id: "cost", label: "Cost", width: "var(--task-list-column-cost)" },
   { id: "lastUpdated", label: "Last updated", width: "var(--task-list-column-updated)" },
 ] as const;
 
 export type TaskListColumnId = (typeof taskListColumns)[number]["id"];
-export type TaskListSort<Column extends string = TaskListColumnId> = { column: Column; direction: "ascending" | "descending" };
-export type TaskListOrder = TaskListSort<TaskListColumnId | "created" | "status" | "priority" | "workflow">;
+/** Cost is read for the loaded rows after the list, so the list does not sort by it. */
+export type TaskListSortColumnId = Exclude<TaskListColumnId, "cost">;
+export type TaskListSort<Column extends string = TaskListSortColumnId> = { column: Column; direction: "ascending" | "descending" };
+export type TaskListOrder = TaskListSort<TaskListSortColumnId | "created" | "status" | "priority" | "workflow">;
 export type TaskListSortValue = string | number | null | undefined;
 export const allTaskListColumns: readonly TaskListColumnId[] = taskListColumns.map(column => column.id);
 export const defaultTaskListColumns: readonly TaskListColumnId[] = ["task", "taskId", "assignee", "lastUpdated"];
@@ -34,6 +37,12 @@ export function reorderTaskListColumns(columns: readonly TaskListColumnId[], fro
   const next = [...columns];
   next.splice(end, 0, next.splice(start, 1)[0]);
   return next;
+}
+
+/** Sorted, distinct task ids in requests of at most `size`: the same loaded tasks ask the same questions in any row order. */
+export function chunkTaskCostIds(ids: readonly string[], size: number): string[][] {
+  const sorted = [...new Set(ids)].sort();
+  return Array.from({ length: Math.ceil(sorted.length / size) }, (_, index) => sorted.slice(index * size, (index + 1) * size));
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });

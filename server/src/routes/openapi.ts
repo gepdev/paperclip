@@ -11538,6 +11538,15 @@ registerCurrentRoute({
 });
 
 registerCurrentRoute({
+  method: "get",
+  path: "/api/companies/{companyId}/issues/cost-summaries",
+  tags: ["costs"],
+  summary: "Get the cost of several issues",
+  description: "Accepts up to one hundred comma-separated task UUIDs. Returns the ledger cost in cents of each readable task with its subtasks, as the issue cost summary counts it. A task the caller may not read, or one without a cost event, is omitted.",
+  query: z.object({ ids: z.string().optional().describe("Up to one hundred comma-separated task UUIDs.") }),
+});
+
+registerCurrentRoute({
   method: "put",
   path: "/api/companies/{companyId}/resource-memberships/me/documents/{documentId}",
   tags: ["resource-memberships"],

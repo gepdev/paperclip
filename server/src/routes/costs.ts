@@ -13,6 +13,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Db } from "@paperclipai/db";
 import {
+  ISSUE_COST_SUMMARIES_MAX_IDS,
   createCostEventSchema,
   createFinanceEventSchema,
   normalizeIssueIdentifier,
@@ -35,6 +36,7 @@ import { assertBoard, assertCompanyAccess, getAccessibleResource, getActorInfo }
 import { fetchCompanyQuotaWindows } from "../services/quota-windows.js";
 import { attentionHandledDetails, attentionHandledFor } from "../services/attention-receipts.js";
 import { badRequest, forbidden } from "../errors.js";
+import { dashboardConversationReadable } from "../services/responsibility-privacy.js";
 import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
 
 const reportDateSchema = z.union([z.iso.datetime({ offset: true }), z.iso.date()]);
@@ -238,6 +240,31 @@ export function costRoutes(
     const excludeRoot = req.query.excludeRoot === "true" || req.query.excludeRoot === "1";
     const summary = await costs.issueTreeSummary(issue.companyId, issue.id, { excludeRoot });
     res.json(summary);
+  });
+
+  // The cost of cost-summary for many tasks in one read, for a list column.
+  // A task the actor may not read, or one without a cost event, has no row.
+  router.get("/companies/:companyId/issues/cost-summaries", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    const raw = req.query.ids ?? "";
+    const ids = typeof raw === "string" ? [...new Set(raw.split(",").map(id => id.trim().toLowerCase()).filter(Boolean))] : null;
+    if (!ids || ids.length > ISSUE_COST_SUMMARIES_MAX_IDS || ids.some(id => !z.string().uuid().safeParse(id).success)) {
+      res.status(400).json({ error: `ids must contain at most ${ISSUE_COST_SUMMARIES_MAX_IDS} comma-separated task UUIDs` });
+      return;
+    }
+    const roots = (await costs.issueTreeCostRoots(companyId, ids)).filter(issue => dashboardConversationReadable(req.actor, issue));
+    const decisions = await access.decideReads(req.actor, roots.map(issue => ({
+      type: "issue" as const,
+      companyId: issue.companyId,
+      issueId: issue.id,
+      projectId: issue.projectId,
+      parentIssueId: issue.parentId,
+      assigneeAgentId: issue.assigneeAgentId,
+      assigneeUserId: issue.assigneeUserId,
+      status: issue.status,
+    })));
+    res.json(await costs.issueTreeCosts(companyId, roots.filter((_, index) => decisions[index]?.allowed).map(issue => issue.id)));
   });
 
   router.get("/companies/:companyId/costs/by-user", async (req, res) => {

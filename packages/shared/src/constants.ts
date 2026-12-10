@@ -8,6 +8,8 @@ export const ISSUE_SUMMARIES_MAX_IDS = 50;
 export const ISSUE_CHAT_BOOTSTRAP_MAX_IDS = 10;
 /** Tasks per keyed bulk document read; keeps a routine's case inventory in one request. */
 export const ISSUE_DOCUMENT_BATCH_MAX_IDS = 200;
+/** Tasks per `/issues/cost-summaries` request. A list reads longer sets in chunks. */
+export const ISSUE_COST_SUMMARIES_MAX_IDS = 100;
 export type CompanyStatus = (typeof COMPANY_STATUSES)[number];
 
 export const DEPLOYMENT_MODES = ["local_trusted", "authenticated"] as const;

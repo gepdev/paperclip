@@ -1,5 +1,5 @@
 import { receiptFingerprint } from "./receipt-fingerprint.js";
-import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByUserReport } from "@paperclipai/shared";
+import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByUserReport, type IssueTreeCost } from "@paperclipai/shared";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@paperclipai/db";
@@ -341,6 +341,48 @@ export function costService(db: Db, _budgetHooks: BudgetServiceHooks = {}) {
         runCount: Number(runRow?.runCount ?? 0),
         runtimeMs: Number(runRow?.runtimeMs ?? 0),
       };
+    },
+
+    /** The fields a route needs to authorize a read of each task's cost. */
+    issueTreeCostRoots: async (companyId: string, issueIds: readonly string[]) => issueIds.length === 0 ? [] : db
+      .select({
+        id: issues.id, companyId: issues.companyId, projectId: issues.projectId, parentId: issues.parentId,
+        assigneeAgentId: issues.assigneeAgentId, assigneeUserId: issues.assigneeUserId, status: issues.status,
+        originKind: issues.originKind, originId: issues.originId, responsibleUserId: issues.responsibleUserId,
+      })
+      .from(issues)
+      .where(and(eq(issues.companyId, companyId), inArray(issues.id, [...issueIds]))),
+
+    /**
+     * The ledger cost of each task with its visible subtasks: the cost of
+     * issueTreeSummary, for many roots in one read. A task without a cost
+     * event in its tree has no row. Callers authorize every root first.
+     */
+    issueTreeCosts: async (companyId: string, issueIds: readonly string[]): Promise<IssueTreeCost[]> => {
+      if (issueIds.length === 0) return [];
+      const childIssues = alias(issues, "child");
+      const rows = await db.execute<{ issueId: string; costCents: number | string }>(sql`
+        WITH RECURSIVE issue_tree(root_id, id) AS (
+          SELECT ${issues.id}, ${issues.id}
+          FROM ${issues}
+          WHERE ${issues.companyId} = ${companyId}
+            AND ${inArray(issues.id, [...issueIds])}
+            AND ${issues.hiddenAt} IS NULL
+            AND ${issues.harnessKind} IS NULL
+          UNION ALL
+          SELECT issue_tree.root_id, ${childIssues.id}
+          FROM ${issues} ${childIssues}
+          JOIN issue_tree ON ${childIssues.parentId} = issue_tree.id
+          WHERE ${childIssues.companyId} = ${companyId}
+            AND ${childIssues.hiddenAt} IS NULL
+            AND ${childIssues.harnessKind} IS NULL
+        )
+        SELECT issue_tree.root_id AS "issueId", ${sumAsNumber(costEvents.costCents)} AS "costCents"
+        FROM issue_tree
+        JOIN ${costEvents} ON ${costEvents.companyId} = ${companyId} AND ${costEvents.issueId} = issue_tree.id
+        GROUP BY issue_tree.root_id
+      `);
+      return Array.from(rows, row => ({ issueId: row.issueId, costCents: Number(row.costCents) }));
     },
 
     byUser: (companyId: string, range?: CostDateRange): Promise<CostByUserReport> => withAccountingReadSnapshot(db, companyId, async tx => {

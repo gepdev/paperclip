@@ -25,6 +25,7 @@ import type {
   IssueChanges,
   IssueAttachment,
   IssueCostSummary,
+  IssueTreeCost,
   IssueComment,
   IssueRecentComments,
   IssueQueuedCommentQueue,
@@ -706,6 +707,9 @@ export const issuesApi = {
     const qs = options.excludeRoot ? "?excludeRoot=true" : "";
     return api.get<IssueCostSummary>(`/issues/${id}/cost-summary${qs}`);
   },
+  /** The ledger cost of each task with its subtasks. A task without a cost event has no row. */
+  listTreeCosts: (companyId: string, issueIds: readonly string[], options?: RequestOptions) =>
+    api.get<IssueTreeCost[]>(`/companies/${companyId}/issues/cost-summaries?${new URLSearchParams({ ids: issueIds.join(",") })}`, options),
   listFeedbackTraces: (
     id: string,
     filters?: Record<string, string | boolean | undefined>,

@@ -1,11 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { buildIssueTree } from "./issue-tree";
-import { allTaskListColumns, defaultTaskListColumns, sortTaskListItems, type TaskListSort } from "./task-list";
+import { allTaskListColumns, chunkTaskCostIds, defaultTaskListColumns, isTaskListColumnSort, sortTaskListItems, type TaskListSort } from "./task-list";
 import type { Issue } from "@paperclipai/shared";
 
 describe("task-list default columns", () => {
   it("shows the assignee between the task ID and the last update", () => {
     expect(allTaskListColumns.filter(column => defaultTaskListColumns.includes(column))).toEqual(["task", "taskId", "assignee", "lastUpdated"]);
+  });
+});
+
+describe("task-list cost column", () => {
+  it("is offered but not shown by default, and is not a sort", () => {
+    expect(allTaskListColumns).toContain("cost");
+    expect(defaultTaskListColumns).not.toContain("cost");
+    expect(isTaskListColumnSort({ column: "status", direction: "ascending" })).toBe(false);
+  });
+
+  it("asks for the loaded tasks in bounded requests that do not depend on row order", () => {
+    const ids = Array.from({ length: 250 }, (_, index) => `task-${String(index).padStart(3, "0")}`);
+    const chunks = chunkTaskCostIds([...ids].reverse(), 100);
+    expect(chunks.map(chunk => chunk.length)).toEqual([100, 100, 50]);
+    expect(chunks.flat()).toEqual(ids);
+    expect(chunkTaskCostIds([...ids.slice(100), ...ids], 100)).toEqual(chunks);
+    expect(chunkTaskCostIds(ids.slice(0, 100), 100)).toHaveLength(1);
+    expect(chunkTaskCostIds([], 100)).toEqual([]);
   });
 });
 
