@@ -2,6 +2,7 @@ import { useQueryView } from "@/components/QueryView";
 import { useMemo, useState } from "react";
 import { useCoordinatorChatTaskHandoffs } from "./CoordinatorChatTaskHandoffs";
 import { CoordinatorCreatedTaskLink } from "./CoordinatorTaskCommitment";
+import { CoordinatorCardListSkeleton } from "./CoordinatorSkeletons";
 import { ToolbarSearch } from "@/components/ToolbarSearch";
 import { NativeSelect } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ export function CoordinatorConversationTasksPanel({ conversationIssueId }: { con
       <NativeSelect value={status} onChange={event => setStatus(event.target.value)} aria-label="Filter conversation tasks by status" className="w-auto"><option value="">All statuses</option><option value="todo">Ready to start</option><option value="in_progress">In progress</option><option value="in_review">Needs review</option><option value="blocked">Blocked</option><option value="done">Done</option><option value="cancelled">Cancelled</option></NativeSelect>
       <NativeSelect value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort conversation tasks" className="w-auto"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="title">Title</option></NativeSelect>
     </div>
-    {waiting && <p role="status" className="text-sm text-muted-foreground">Loading tasks…</p>}
+    {waiting && <CoordinatorCardListSkeleton label="Loading tasks" />}
     {(tasksView.kind === "error") && <div role="alert" className="space-y-2"><p className="text-sm">Tasks couldn’t load.</p><Button variant="outline" onClick={() => void tasks.refetch()}>Retry</Button></div>}
     <div className="space-y-3">{visible.map(task => <div key={task.id} className="overflow-hidden rounded-xl border border-border bg-card"><CoordinatorCreatedTaskLink task={task} /></div>)}</div>
     {!waiting && !(tasksView.kind === "error") && !visible.length && <p className="py-4 text-sm text-muted-foreground">{query || status ? "No loaded tasks match these filters." : "Tasks created from this conversation will appear here."}</p>}

@@ -8,6 +8,8 @@ import { useNavigate } from "@/lib/router";
 import { queryKeys } from "@/lib/queryKeys";
 import { DECISION_HISTORY_OUTCOME_OPTIONS, DECISION_HISTORY_SCOPE_OPTIONS, DEFAULT_DECISION_HISTORY_SCOPE } from "@/lib/coordinator-attention";
 import { CoordinatorDecisionReceipt as Receipt } from "@/components/coordinator/CoordinatorDecisionReceipt";
+import { useCoordinatorPresentation } from "@/components/coordinator/CoordinatorPresentation";
+import { CoordinatorCardListSkeleton } from "@/components/coordinator/CoordinatorSkeletons";
 import { ToolbarSearch } from "@/components/ToolbarSearch";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/EmptyState";
@@ -37,6 +39,7 @@ export function DecisionHistoryPanel({
   afterControls?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const coordinator = useCoordinatorPresentation();
   const [search, setSearch] = useState("");
   const [outcome, setOutcome] = useState("");
   const [agentId, setAgentId] = useState("");
@@ -81,7 +84,7 @@ export function DecisionHistoryPanel({
       </div>
     </div>
     {afterControls}
-    {waiting ? <p role="status" className="text-sm text-muted-foreground">Loading decisions…</p> : null}
+    {waiting ? coordinator ? <CoordinatorCardListSkeleton label="Loading decisions" cards={5} detail /> : <p role="status" className="text-sm text-muted-foreground">Loading decisions…</p> : null}
     {historyView.kind === "error" ? <QueryErrorState error={historyView.error} onRetry={historyView.retry} /> : null}
     {!waiting && historyView.kind !== "error" && !items.length && <EmptyState placement="upper"
       message={scope === "mine" && !search && !outcome && !agentId && !projectId ? "No decisions handled by you or for you yet." : "No decisions match these filters."}
