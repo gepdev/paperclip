@@ -11,6 +11,7 @@ import { useRecentTasks } from "@/hooks/useRecentTasks";
 import { useRecentTaskOpenWarmup } from "@/hooks/useRecentTaskOpenWarmup";
 import { projectPinKey, usePinnedNavigation } from "@/hooks/usePinnedNavigation";
 import { useDialogActions } from "@/context/DialogContext";
+import { useCompany } from "@/context/CompanyContext";
 import { useSidebar } from "@/context/SidebarContext";
 import { inboxHref } from "@/lib/inbox-destination";
 import { queryKeys } from "@/lib/queryKeys";
@@ -34,6 +35,7 @@ import { agentChatPinKey } from "./AgentChatPin";
 import { PinnedNavigationList, type PinnedNavigationItem } from "./PinnedNavigationList";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { NavigationPinButton, type PinControls } from "./NavigationPinButton";
+import { PluginSlotOutlet } from "@/plugins/slots";
 
 const NO_RECENT_TASKS: never[] = [];
 const RECENTS_LIMIT_CHOICES = [
@@ -150,6 +152,10 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
     ? [...moreDestinations, { label: "Cases", to: "/cases", icon: Boxes }]
     : moreDestinations, [experimental?.enableCases]);
   const [moreOpen, setMoreOpen] = useState(false);
+  const { selectedCompany } = useCompany();
+  const companyPrefix = selectedCompany?.issuePrefix ?? null;
+  // One object for as long as the company stays: a plugin link reads its host context from it.
+  const pluginContext = useMemo(() => ({ companyId, companyPrefix }), [companyId, companyPrefix]);
   const [recentsOpen, setRecentsOpen] = useState(true);
   const [recentsLimit, setRecentsLimit] = useState(readSidebarRecentsLimit);
   const moreContentRef = useRef<HTMLDivElement>(null);
@@ -209,6 +215,8 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
           </div>
           <SidebarNavItem className="design-sidebar-item" to={inboxHref(true)} label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="decisions" />
           {orderedPins.length > 0 && <PinnedNavigationList key={`${companyId}:${userId}`} items={orderedPins} onReorder={pinnedNavigation.reorder} onUnpin={pinnedNavigation.toggle} />}
+          {/* The links plugins add to the sidebar (slot type "sidebar"), as the classic sidebar shows them. */}
+          <PluginSlotOutlet slotTypes={["sidebar"]} context={pluginContext} className="design-sidebar-primary design-sidebar-plugin-links" />
         </div>
         <Flyout open={moreOpen} onOpenChange={setMoreOpen}>
           <FlyoutTrigger asChild><button type="button" aria-label="More workspace pages" className="design-sidebar-item flex w-auto items-center gap-2.5 rounded-lg py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="size-4 shrink-0" /><span>More</span></button></FlyoutTrigger>

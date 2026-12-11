@@ -5095,6 +5095,10 @@ html:has(.design-proposal-theme) .design-navigation-group-label {
 }
 .design-sidebar .design-sidebar-item { min-height: var(--design-sidebar-item-height); margin-inline: var(--design-sidebar-item-inset); padding-inline: var(--design-sidebar-item-inset); color: var(--design-sidebar-item-foreground); font-size: var(--design-sidebar-label-size); line-height: var(--design-sidebar-label-leading); }
 .design-sidebar .design-sidebar-item:is(:hover, [aria-current="page"]) { background: var(--design-sidebar-item-highlight); color: var(--design-sidebar-item-active-foreground); }
+/* A plugin renders the link of its sidebar slot itself: here it gets the look of the sidebar's own items. */
+.design-sidebar .design-sidebar-plugin-links a { display: flex; align-items: center; gap: calc(var(--spacing) * 2.5); min-height: var(--design-sidebar-item-height); margin-inline: var(--design-sidebar-item-inset); padding: calc(var(--spacing) * 1.5) var(--design-sidebar-item-inset); border-radius: var(--radius-lg); color: var(--design-sidebar-item-foreground); font-size: var(--design-sidebar-label-size); font-weight: var(--font-weight-medium); line-height: var(--design-sidebar-label-leading); text-decoration: none; transition: color var(--default-transition-duration), background-color var(--default-transition-duration); }
+.design-sidebar .design-sidebar-plugin-links a:is(:hover, [aria-current="page"]) { background: var(--design-sidebar-item-highlight); color: var(--design-sidebar-item-active-foreground); }
+.design-sidebar .design-sidebar-plugin-links a svg { flex-shrink: 0; width: var(--design-page-icon-size); height: var(--design-page-icon-size); }
 .design-sidebar-pin-target > [aria-pressed] { opacity: 0; pointer-events: none; }
 .design-sidebar-pin-target:is(:hover, :has(> [aria-current="page"], > :focus-visible)) {
   > .design-sidebar-item { padding-inline-end: calc(var(--spacing) * 10); background: var(--design-sidebar-item-highlight); color: var(--design-sidebar-item-active-foreground); }
