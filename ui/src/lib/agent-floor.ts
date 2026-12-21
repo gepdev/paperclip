@@ -36,7 +36,7 @@ export interface AgentFloorLayout {
 type FloorAgent = Pick<Agent, "id" | "name" | "status" | "spentMonthlyCents"> & { role?: string | null };
 
 /** A role's place among the roles: the order of the role list, a role outside it last. */
-function agentFloorRoleRank(role: string | null | undefined): number {
+export function agentFloorRoleRank(role: string | null | undefined): number {
   const rank = (AGENT_ROLES as readonly string[]).indexOf(role ?? "");
   return rank < 0 ? AGENT_ROLES.length : rank;
 }

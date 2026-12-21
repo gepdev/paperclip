@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Box, Orbit } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AGENT_ROLE_LABELS, type Agent, type CharacterState, type Issue, type Project } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
@@ -99,16 +100,34 @@ const PEEK_MAX_CHUNKS = 40;
 
 const stateLabel: Record<AgentFloorState, string> = { running: "Running", error: "Error", paused: "Paused", idle: "Idle" };
 
-type FloorRun = AgentFloorRun | LiveRunForIssue;
+export type FloorRun = AgentFloorRun | LiveRunForIssue;
 const isLiveRun = (run: FloorRun | undefined): run is LiveRunForIssue => !!run && typeof run.id === "string" && "agentName" in run;
 type FloorIssue = Pick<Issue, "id" | "projectId" | "status" | "updatedAt" | "assigneeAgentId">;
 type FloorTower = AgentFloorTower<ActiveProjectRow>;
 /** A task on its way: to the agent that takes it over, or to its project when the run that worked on it ends. */
-type FloorToken = { key: string; fromAgentId: string; toAgentId?: string; toProjectId?: string };
+export type FloorToken = { key: string; fromAgentId: string; toAgentId?: string; toProjectId?: string };
+
+// The floor has two views of the same agents: the isometric floor, and an orbit drawn with WebGL
+// (see AgentFloorOrbit.tsx), loaded when it is first shown. The choice is the person's and is kept.
+const AgentFloorOrbit = lazy(() => import("./AgentFloorOrbit"));
+const VIEW_STORAGE_KEY = "paperclip.agentFloorView";
+const FLOOR_VIEWS = [
+  { value: "floor", label: "Floor", icon: Box },
+  { value: "orbit", label: "Orbit", icon: Orbit },
+] as const;
+type FloorView = (typeof FLOOR_VIEWS)[number]["value"];
+
+function storedFloorView(): FloorView {
+  try {
+    return window.localStorage.getItem(VIEW_STORAGE_KEY) === "orbit" ? "orbit" : "floor";
+  } catch {
+    return "floor";
+  }
+}
 
 const projectColor = (project: Pick<Project, "color">) => project.color ?? "var(--muted-foreground)";
 
-function padLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: Project | undefined, waking: boolean): string {
+export function agentFloorPadLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: Project | undefined, waking: boolean): string {
   const parts = [`${pad.agent.name}: ${stateLabel[pad.state].toLowerCase()}`];
   if (waking) parts.push("a blocked task of it was just freed");
   if (pad.state === "running" && issueTitle) parts.push(`working on ${issueTitle}`);
@@ -127,6 +146,53 @@ function agentModel(agent: Pick<Agent, "adapterConfig">): string | null {
 
 /** "2 agents": the count with its noun. */
 const agentCount = (count: number) => `${count} agent${count === 1 ? "" : "s"}`;
+
+const agentsWorkingNow = (row: ActiveProjectRow) => (row.liveCount > 0 ? `${agentCount(row.liveCount)} working on it now` : null);
+
+/** What a project's tower or sphere is called: its name, its work, and who is on it now. */
+export function agentFloorTowerLabel(row: ActiveProjectRow): string {
+  return [`${row.project.name}: ${describeProjectWork(row)}`, agentsWorkingNow(row)].filter(Boolean).join(", ");
+}
+
+/** What the tooltip of an agent says: who it is, its state and task, and its spend. */
+export function AgentFloorPadTip({ pad, issueTitle, project }: { pad: AgentFloorPad; issueTitle: string | undefined; project?: Project }) {
+  const { agent, state } = pad;
+  // What tells it apart from the others: its role and the model it runs on.
+  const identity = [agent.role ? roleLabel(agent.role) : null, agentModel(agent)].filter(Boolean).join(" · ");
+  return (
+    <div className="space-y-0.5 text-left">
+      <div className="font-semibold">{agent.name}</div>
+      {agent.title ? <div className="opacity-70">{agent.title}</div> : null}
+      {identity ? <div className="opacity-70">{identity}</div> : null}
+      <div className="flex items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: `var(${agentStatusVar[state]})` }} />
+        {stateLabel[state]}
+        {state === "running" && issueTitle ? <span className="max-w-56 truncate opacity-70">· {issueTitle}</span> : null}
+      </div>
+      {state === "running" && project ? (
+        <div className="flex items-center gap-1.5">
+          <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: projectColor(project) }} />
+          <span className="max-w-56 truncate">{project.name}</span>
+        </div>
+      ) : null}
+      <div>
+        <span className="font-semibold tabular-nums">{formatCents(agent.spentMonthlyCents ?? 0)}</span>
+        <span className="opacity-70"> spent this month</span>
+      </div>
+    </div>
+  );
+}
+
+/** What the tooltip of a project says: its work, and the agents on it. */
+export function AgentFloorTowerTip({ row, teamSize }: { row: ActiveProjectRow; teamSize: number }) {
+  return (
+    <div className="space-y-0.5 text-left">
+      <div className="font-semibold">{row.project.name}</div>
+      <div className="opacity-70">{describeProjectWork(row)}</div>
+      <div>{[agentsWorkingNow(row), teamSize > 0 ? `${agentCount(teamSize)} on open tasks` : null].filter(Boolean).join(" · ") || "No agent on it now"}</div>
+    </div>
+  );
+}
 
 /** The live transcript of one run, in the card the dashboard already uses for runs. */
 function AgentFloorPeek({ companyId, run, onClose }: { companyId: string; run: LiveRunForIssue; onClose: () => void }) {
@@ -189,8 +255,6 @@ function FloorPad({ pad, pose, issueTitle, project, dim, wakeDelay, onPeek, onAt
     ...(wakeDelay !== undefined ? { "--wake-delay": `${wakeDelay}ms` } : {}),
   } as CSSProperties;
   const waking = wakeDelay !== undefined;
-  // What tells it apart from the others: its role and the model it runs on.
-  const identity = [agent.role ? roleLabel(agent.role) : null, agentModel(agent)].filter(Boolean).join(" · ");
   const shared = {
     className: "agent-floor-pad",
     "data-state": state,
@@ -214,36 +278,17 @@ function FloorPad({ pad, pose, issueTitle, project, dim, wakeDelay, onPeek, onAt
     <Tooltip>
       <TooltipTrigger asChild>
         {onPeek ? (
-          <button type="button" {...shared} aria-label={`${padLabel(pad, issueTitle, project, waking)}. Show the live transcript`} onClick={onPeek}>
+          <button type="button" {...shared} aria-label={`${agentFloorPadLabel(pad, issueTitle, project, waking)}. Show the live transcript`} onClick={onPeek}>
             {faces}
           </button>
         ) : (
-          <Link to={agentUrl(agent)} {...shared} aria-label={padLabel(pad, issueTitle, project, waking)}>
+          <Link to={agentUrl(agent)} {...shared} aria-label={agentFloorPadLabel(pad, issueTitle, project, waking)}>
             {faces}
           </Link>
         )}
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={6}>
-        <div className="space-y-0.5 text-left">
-          <div className="font-semibold">{agent.name}</div>
-          {agent.title ? <div className="opacity-70">{agent.title}</div> : null}
-          {identity ? <div className="opacity-70">{identity}</div> : null}
-          <div className="flex items-center gap-1.5">
-            <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: `var(${agentStatusVar[state]})` }} />
-            {stateLabel[state]}
-            {state === "running" && issueTitle ? <span className="max-w-56 truncate opacity-70">· {issueTitle}</span> : null}
-          </div>
-          {state === "running" && project ? (
-            <div className="flex items-center gap-1.5">
-              <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: projectColor(project) }} />
-              <span className="max-w-56 truncate">{project.name}</span>
-            </div>
-          ) : null}
-          <div>
-            <span className="font-semibold tabular-nums">{formatCents(agent.spentMonthlyCents ?? 0)}</span>
-            <span className="opacity-70"> spent this month</span>
-          </div>
-        </div>
+        <AgentFloorPadTip pad={pad} issueTitle={issueTitle} project={project} />
       </TooltipContent>
     </Tooltip>
   );
@@ -270,8 +315,6 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
 }) {
   const { row } = tower;
   const { project } = row;
-  const work = describeProjectWork(row);
-  const live = row.liveCount > 0 ? `${agentCount(row.liveCount)} working on it now` : null;
   const style = {
     "--tower-x": `${centre.x}px`,
     "--tower-y": `${centre.y}px`,
@@ -288,7 +331,7 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
           data-live={row.liveCount > 0 ? "true" : undefined}
           data-focus={focus}
           style={style}
-          aria-label={[`${project.name}: ${work}`, live].filter(Boolean).join(", ")}
+          aria-label={agentFloorTowerLabel(row)}
           {...attention(onAttention)}
         >
           <span className="agent-floor-face agent-floor-tower-left" />
@@ -304,11 +347,7 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
         </Link>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={tooltipOffset}>
-        <div className="space-y-0.5 text-left">
-          <div className="font-semibold">{project.name}</div>
-          <div className="opacity-70">{work}</div>
-          <div>{[live, teamSize > 0 ? `${agentCount(teamSize)} on open tasks` : null].filter(Boolean).join(" · ") || "No agent on it now"}</div>
-        </div>
+        <AgentFloorTowerTip row={row} teamSize={teamSize} />
       </TooltipContent>
     </Tooltip>
   );
@@ -327,7 +366,8 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
  * other roles step back. The floor is a slab that hovers over a grid
  * with lights running along its lines: decoration, read by nobody. Built from
  * CSS 3D transforms on plain elements, so every pad and tower stays a control
- * the keyboard can reach.
+ * the keyboard can reach. A switch in the header shows the same agents as an
+ * orbit instead (see AgentFloorOrbit.tsx).
  */
 export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects, issues, wakingAgents }: {
   agents: readonly Agent[] | undefined;
@@ -364,6 +404,18 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
   const [focus, setFocus] = useState<{ projectId: string; team: boolean } | null>(null);
   // The role the pointer or the keyboard is on in the legend.
   const [roleFocus, setRoleFocus] = useState<string | null>(null);
+  const [view, setView] = useState<FloorView>(storedFloorView);
+  // A browser without WebGL 2 keeps the floor, whatever was chosen.
+  const [orbitUnavailable, setOrbitUnavailable] = useState(false);
+  const showOrbit = view === "orbit" && !orbitUnavailable;
+  const chooseView = (next: FloorView) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // The choice then holds for this visit only.
+    }
+  };
   const previousRuns = useRef<readonly FloorRun[] | null>(null);
   const projectByIssueRef = useRef(projectByIssue);
   projectByIssueRef.current = projectByIssue;
@@ -409,7 +461,7 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
     observer.observe(frame);
     setFrameWidth(frame.clientWidth);
     return () => observer.disconnect();
-  }, []);
+  }, [showOrbit]);
 
   if (layout.pads.length === 0) return null;
 
@@ -494,6 +546,10 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
   const dimmed = (pad: AgentFloorPad) =>
     (!!focus?.team && !teams.get(focus.projectId)?.has(pad.agent.id)) || (roleFocus !== null && pad.agent.role !== roleFocus);
   const focusOf = (projectId: string) => (focus ? (focus.projectId === projectId ? "on" : "off") : undefined);
+  const poseOf = (pad: AgentFloorPad) => agentFloorPose(pad, justFinished.has(pad.agent.id), wakingAgents?.has(pad.agent.id));
+  /** Opens the agent's live transcript, for an agent with a run to show. */
+  const peekOf = (pad: AgentFloorPad) =>
+    (companyId && pad.liveRunId && isLiveRun(liveRuns?.find((run) => run.id === pad.liveRunId)) ? () => setPeekRunId(pad.liveRunId) : undefined);
   const conduits = layout.pads.flatMap((pad) => {
     const project = projectOf(pad);
     const index = project ? builtTowers.findIndex((built) => built.tower.row.project.id === project.id) : -1;
@@ -504,8 +560,25 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
 
   return (
     <div className="min-w-0">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Agent floor</h3>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div className="flex items-center gap-3">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Agent floor</h3>
+          <div role="group" aria-label="View of the agent floor" className="agent-floor-views">
+            {FLOOR_VIEWS.map(({ value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={(value === "orbit") === showOrbit}
+                disabled={value === "orbit" && orbitUnavailable}
+                title={value === "orbit" && orbitUnavailable ? "This browser cannot draw the orbit: it has no WebGL 2" : undefined}
+                onClick={() => chooseView(value)}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex items-baseline gap-3 text-xs text-muted-foreground">
           <Link to="/agents/all" className="underline-offset-2 hover:underline">
             {counts.map((entry) => `${entry.count} ${stateLabel[entry.state].toLowerCase()}`).join(" · ")}
@@ -515,6 +588,27 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
         </div>
       </div>
       <Card className="relative block p-4">
+      {showOrbit ? (
+        <Suspense fallback={<div className="agent-floor-orbit agent-floor-orbit-loading" />}>
+          <AgentFloorOrbit
+            pads={layout.pads}
+            towers={towers}
+            teams={teams}
+            liveRuns={liveRuns ?? []}
+            issueTitles={issueTitles}
+            tokens={tokens}
+            wakingAgents={wakingAgents}
+            projectOf={projectOf}
+            poseOf={poseOf}
+            dimmed={dimmed}
+            focus={focus}
+            onFocus={setFocus}
+            peekOf={peekOf}
+            onUnavailable={() => setOrbitUnavailable(true)}
+          />
+        </Suspense>
+      ) : (
+      <>
       {/* What the floor hovers over: a grid on the floor's own plane, out to the card's edges, with lights running along its lines. */}
       <div className="agent-floor-backdrop" aria-hidden="true" style={{ "--agent-floor-frame": `${sceneHeight * scale}px` } as CSSProperties}>
         <div className="agent-floor-scene" style={sceneStyle}>
@@ -584,14 +678,12 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
                   <FloorPad
                     key={pad.agent.id}
                     pad={pad}
-                    pose={agentFloorPose(pad, justFinished.has(pad.agent.id), wakeStep !== undefined)}
+                    pose={poseOf(pad)}
                     wakeDelay={wakeStep !== undefined ? wakeStep * UNBLOCK_STEP_MS : undefined}
                     issueTitle={pad.liveIssueId ? issueTitles.get(pad.liveIssueId) : undefined}
                     project={project}
                     dim={dimmed(pad)}
-                    onPeek={companyId && pad.liveRunId && isLiveRun(liveRuns?.find((run) => run.id === pad.liveRunId))
-                      ? () => setPeekRunId(pad.liveRunId)
-                      : undefined}
+                    onPeek={peekOf(pad)}
                     onAttention={project ? (on) => setFocus(on ? { projectId: project.id, team: false } : null) : undefined}
                   />
                 );
@@ -681,6 +773,8 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
           </div>
         </div>
       </TooltipProvider>
+      </>
+      )}
       {companyId && isLiveRun(peekRun) ? <AgentFloorPeek companyId={companyId} run={peekRun} onClose={() => setPeekRunId(null)} /> : null}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-(length:--text-nano) text-muted-foreground">
         {counts.map((entry) => (
@@ -689,8 +783,20 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
             {stateLabel[entry.state]}
           </span>
         ))}
-        <span>Pad height: spend this month (square-root scale)</span>
-        {towers.length ? <span>Towers: projects in progress, solid up to the share of tasks done</span> : null}
+        {showOrbit ? (
+          <>
+            <span>On the deck: not running, each agent in its own cell</span>
+            <span>In flight: running, around its project; the trail grows with the run, full circle at 20 minutes</span>
+            <span>Pod height: spend this month (square-root scale)</span>
+            {towers.length ? <span>Ring: share of the project's tasks done</span> : null}
+            <span>Drag to turn, double-click to reset</span>
+          </>
+        ) : (
+          <>
+            <span>Pad height: spend this month (square-root scale)</span>
+            {towers.length ? <span>Towers: projects in progress, solid up to the share of tasks done</span> : null}
+          </>
+        )}
       </div>
       {/* The roles on the floor: one makes the agents of the others step back. */}
       {roles.length > 1 ? (
