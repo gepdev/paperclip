@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Box, Orbit, Waypoints } from "lucide-react";
+import { Box, Waypoints } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AGENT_ROLE_LABELS, type Agent, type CharacterState, type Issue, type Project } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
@@ -105,16 +105,14 @@ const isLiveRun = (run: FloorRun | undefined): run is LiveRunForIssue => !!run &
 export type FloorIssue = Pick<Issue, "id" | "projectId" | "status" | "updatedAt" | "assigneeAgentId"> & Partial<Pick<Issue, "identifier" | "title" | "assigneeUserId">>;
 type FloorTower = AgentFloorTower<ActiveProjectRow>;
 /** A task on its way: to the agent that takes it over, or to its project when the run that worked on it ends. */
-export type FloorToken = { key: string; fromAgentId: string; toAgentId?: string; toProjectId?: string };
+type FloorToken = { key: string; fromAgentId: string; toAgentId?: string; toProjectId?: string };
 
-// The floor has three views of the same agents: the isometric floor, and two drawn with WebGL, each loaded when it
-// is first shown: an orbit (AgentFloorOrbit.tsx) and a network (AgentFloorNetwork.tsx). The choice is the person's and is kept.
-const AgentFloorOrbit = lazy(() => import("./AgentFloorOrbit"));
+// The floor has two views of the same agents: the isometric floor, and a network drawn with WebGL
+// (see AgentFloorNetwork.tsx), loaded when it is first shown. The choice is the person's and is kept.
 const AgentFloorNetwork = lazy(() => import("./AgentFloorNetwork"));
 const VIEW_STORAGE_KEY = "paperclip.agentFloorView";
 const FLOOR_VIEWS = [
   { value: "floor", label: "Floor", icon: Box },
-  { value: "orbit", label: "Orbit", icon: Orbit },
   { value: "network", label: "Network", icon: Waypoints },
 ] as const;
 type FloorView = (typeof FLOOR_VIEWS)[number]["value"];
@@ -130,7 +128,7 @@ function storedFloorView(): FloorView {
 
 const projectColor = (project: Pick<Project, "color">) => project.color ?? "var(--muted-foreground)";
 
-export function agentFloorPadLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: Project | undefined, waking: boolean): string {
+function agentFloorPadLabel(pad: AgentFloorPad, issueTitle: string | undefined, project: Project | undefined, waking: boolean): string {
   const parts = [`${pad.agent.name}: ${stateLabel[pad.state].toLowerCase()}`];
   if (waking) parts.push("a blocked task of it was just freed");
   if (pad.state === "running" && issueTitle) parts.push(`working on ${issueTitle}`);
@@ -153,12 +151,12 @@ const agentCount = (count: number) => `${count} agent${count === 1 ? "" : "s"}`;
 const agentsWorkingNow = (row: ActiveProjectRow) => (row.liveCount > 0 ? `${agentCount(row.liveCount)} working on it now` : null);
 
 /** What a project's tower or sphere is called: its name, its work, and who is on it now. */
-export function agentFloorTowerLabel(row: ActiveProjectRow): string {
+function agentFloorTowerLabel(row: ActiveProjectRow): string {
   return [`${row.project.name}: ${describeProjectWork(row)}`, agentsWorkingNow(row)].filter(Boolean).join(", ");
 }
 
 /** What the tooltip of an agent says: who it is, its state and task, and its spend. */
-export function AgentFloorPadTip({ pad, issueTitle, project }: { pad: AgentFloorPad; issueTitle: string | undefined; project?: Project }) {
+function AgentFloorPadTip({ pad, issueTitle, project }: { pad: AgentFloorPad; issueTitle: string | undefined; project?: Project }) {
   const { agent, state } = pad;
   // What tells it apart from the others: its role and the model it runs on.
   const identity = [agent.role ? roleLabel(agent.role) : null, agentModel(agent)].filter(Boolean).join(" · ");
@@ -187,7 +185,7 @@ export function AgentFloorPadTip({ pad, issueTitle, project }: { pad: AgentFloor
 }
 
 /** What the tooltip of a project says: its work, and the agents on it. */
-export function AgentFloorTowerTip({ row, teamSize }: { row: ActiveProjectRow; teamSize: number }) {
+function AgentFloorTowerTip({ row, teamSize }: { row: ActiveProjectRow; teamSize: number }) {
   return (
     <div className="space-y-0.5 text-left">
       <div className="font-semibold">{row.project.name}</div>
@@ -369,8 +367,8 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
  * other roles step back. The floor is a slab that hovers over a grid
  * with lights running along its lines: decoration, read by nobody. Built from
  * CSS 3D transforms on plain elements, so every pad and tower stays a control
- * the keyboard can reach. A switch in the header shows the same agents as an
- * orbit or as a network instead (see AgentFloorOrbit.tsx and AgentFloorNetwork.tsx).
+ * the keyboard can reach. A switch in the header shows the same agents as a
+ * network instead (see AgentFloorNetwork.tsx).
  */
 export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects, issues, wakingAgents }: {
   agents: readonly Agent[] | undefined;
@@ -414,7 +412,6 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
   const networkReady = !!companyId && !!projects && !!issues;
   const views = FLOOR_VIEWS.filter((entry) => entry.value !== "network" || networkReady);
   const shownView: FloorView = webglUnavailable || !views.some((entry) => entry.value === view) ? "floor" : view;
-  const showOrbit = shownView === "orbit";
   const chooseView = (next: FloorView) => {
     setView(next);
     try {
@@ -595,26 +592,7 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
         </div>
       </div>
       <Card className="relative block p-4">
-      {showOrbit ? (
-        <Suspense fallback={<div className="agent-floor-orbit agent-floor-orbit-loading" />}>
-          <AgentFloorOrbit
-            pads={layout.pads}
-            towers={towers}
-            teams={teams}
-            liveRuns={liveRuns ?? []}
-            issueTitles={issueTitles}
-            tokens={tokens}
-            wakingAgents={wakingAgents}
-            projectOf={projectOf}
-            poseOf={poseOf}
-            dimmed={dimmed}
-            focus={focus}
-            onFocus={setFocus}
-            peekOf={peekOf}
-            onUnavailable={() => setWebglUnavailable(true)}
-          />
-        </Suspense>
-      ) : shownView === "network" ? (
+      {shownView === "network" ? (
         <Suspense fallback={<div className="agent-floor-network agent-floor-network-loading" />}>
           <AgentFloorNetwork
             key={companyId}
@@ -806,20 +784,8 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
             {stateLabel[entry.state]}
           </span>
         ))}
-        {showOrbit ? (
-          <>
-            <span>On the deck: not running, each agent in its own cell</span>
-            <span>In flight: running, around its project; the trail grows with the run, full circle at 20 minutes</span>
-            <span>Pod height: spend this month (square-root scale)</span>
-            {towers.length ? <span>Ring: share of the project's tasks done</span> : null}
-            <span>Drag to turn, double-click to reset</span>
-          </>
-        ) : (
-          <>
-            <span>Pad height: spend this month (square-root scale)</span>
-            {towers.length ? <span>Towers: projects in progress, solid up to the share of tasks done</span> : null}
-          </>
-        )}
+        <span>Pad height: spend this month (square-root scale)</span>
+        {towers.length ? <span>Towers: projects in progress, solid up to the share of tasks done</span> : null}
       </div>
       {/* The roles on the floor: one makes the agents of the others step back. */}
       {roles.length > 1 ? (

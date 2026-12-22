@@ -195,6 +195,28 @@ describe("AgentFloorNetwork", () => {
     expect(container.querySelectorAll(".agent-floor-pad")).toHaveLength(0);
     expect(container.textContent).toContain("Drag to turn");
     expect(container.textContent).not.toContain("Towers");
+    await click("Floor");
+    expect(shown()).toBe("floor");
+    expect(window.localStorage.getItem("paperclip.agentFloorView")).toBe("floor");
+    expect(container.querySelectorAll(".agent-floor-pad")).toHaveLength(1);
+    await click("Network");
+    expect(window.localStorage.getItem("paperclip.agentFloorView")).toBe("network");
+    window.localStorage.clear();
+  });
+
+  it("keeps the floor in a browser that cannot draw the network, and for a view that is gone", async () => {
+    const floor = () => act(async () => {
+      root.render(<QueryClientProvider client={client}><AgentFloor companyId="c" projects={projects} issues={[root1] as never} agents={[agent("Ada")]} liveRuns={[]} issueTitles={new Map()} /></QueryClientProvider>);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    window.localStorage.setItem("paperclip.agentFloorView", "orbit");
+    await floor();
+    expect(container.querySelectorAll(".agent-floor-pad")).toHaveLength(1);
+    mocks.draw = false;
+    await click("Network");
+    await pass(20);
+    expect(container.querySelectorAll(".agent-floor-pad")).toHaveLength(1);
+    expect((button("Network") as HTMLButtonElement).disabled).toBe(true);
     window.localStorage.clear();
   });
 });

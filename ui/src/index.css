@@ -6640,11 +6640,7 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   .agent-floor-handoff { display: none; }
   .agent-floor-trace { display: none; }
 }
-/* ── Agent floor, orbit view ───────────────────────────────────────────────
-   The second view of the floor: a scene drawn on a canvas with WebGL
-   (AgentFloorOrbit.tsx), and over it one control per agent and project, a
-   badge, and the names. The frame loop moves each of them with `transform`;
-   the badge, chip and name keep the `translate` that anchors them. */
+/* ── Agent floor: the switch between its views ───────────────────────────── */
 .agent-floor-views {
   display: inline-flex;
   overflow: hidden;
@@ -6673,57 +6669,8 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 }
 .agent-floor-views button:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }
 .agent-floor-views button:disabled { cursor: not-allowed; opacity: 0.5; }
-.agent-floor-orbit {
-  /* The deck's surface: that of the isometric floor. */
-  --agent-floor-orbit-deck: color-mix(in oklab, var(--muted) 50%, var(--card));
-  position: relative;
-  /* Out to the card's edges, like the grid under the isometric floor. */
-  margin: calc(var(--spacing) * -4) calc(var(--spacing) * -4) 0;
-  overflow: hidden;
-  border-radius: inherit;
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.agent-floor-orbit-loading { height: calc(var(--spacing) * 90); }
-.agent-floor-orbit canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: grab;
-  /* A finger still scrolls the page up and down; sideways it turns the scene. */
-  touch-action: pan-y;
-}
-.agent-floor-orbit canvas:active { cursor: grabbing; }
-.agent-floor-orbit-overlay {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-/* Nothing shows before the first frame has placed it. */
-.agent-floor-orbit-overlay:not([data-ready]) { visibility: hidden; }
-:is(.agent-floor-orbit-slot, .agent-floor-orbit-mark) {
-  position: absolute;
-  top: 0;
-  left: 0;
-}
-.agent-floor-orbit-slot { pointer-events: auto; }
-:is(.agent-floor-label, .agent-floor-chip).agent-floor-orbit-mark { z-index: 1000; }
-:is(.agent-floor-orbit-pod, .agent-floor-orbit-core) {
-  position: absolute;
-  inset: 0;
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  cursor: pointer;
-  outline: none;
-}
-.agent-floor-orbit-core { border-radius: 50%; }
-:is(.agent-floor-orbit-pod, .agent-floor-orbit-core):focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 /* ── Agent floor, network view ─────────────────────────────────────────────
-   The third view of the floor: a sphere drawn with light on a dark ground
+   The second view of the floor: a sphere drawn with light on a dark ground
    (AgentFloorNetwork.tsx), so it keeps its own dark colours in every theme.
    The frame loop moves the names, hours and tooltip with `transform`. */
 .agent-floor-network {
