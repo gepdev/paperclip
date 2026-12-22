@@ -6722,6 +6722,144 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 }
 .agent-floor-orbit-core { border-radius: 50%; }
 :is(.agent-floor-orbit-pod, .agent-floor-orbit-core):focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+/* ── Agent floor, network view ─────────────────────────────────────────────
+   The third view of the floor: a sphere drawn with light on a dark ground
+   (AgentFloorNetwork.tsx), so it keeps its own dark colours in every theme.
+   The frame loop moves the names, hours and tooltip with `transform`. */
+.agent-floor-network {
+  --network-ink: #07080c;
+  --network-text: #e8eaf0;
+  --network-soft: #a3a9bb;
+  --network-quiet: #8087a0;
+  --network-line: rgb(255 255 255 / 0.09);
+  --network-amber: #ffb12e;
+  --network-red: #ff6257;
+  --network-panel: 328px;
+  --network-card: 320px;
+  position: relative;
+  /* Out to the card's edges, like the other views. */
+  margin: calc(var(--spacing) * -4);
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--network-ink);
+  color: var(--network-text);
+  color-scheme: dark;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.agent-floor-network[data-layout="wide"], .agent-floor-network-loading { height: var(--network-height, 640px); }
+.agent-floor-network :is(b, h4) { font-weight: 600; }
+.agent-floor-network em { font-style: normal; color: var(--network-amber); }
+.agent-floor-network :is(button, a) { cursor: pointer; outline: none; }
+.agent-floor-network :is(button, a, canvas):focus-visible { box-shadow: inset 0 0 0 2px var(--network-soft); }
+.agent-floor-network-view { position: relative; height: var(--network-height); overflow: hidden; }
+.agent-floor-network-view canvas { display: block; width: 100%; height: 100%; cursor: grab; outline: none; touch-action: pan-y; }
+.agent-floor-network-view canvas[data-pointing="true"] { cursor: pointer; }
+.agent-floor-network-view canvas:active { cursor: grabbing; }
+.agent-floor-network-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.agent-floor-network-view:not([data-ready]) .agent-floor-network-labels { visibility: hidden; }
+:is(.agent-floor-network-name, .agent-floor-network-who, .agent-floor-network-tag, .agent-floor-network-chip, .agent-floor-network-tip) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: transform;
+}
+.agent-floor-network-labels > * { transition: opacity 0.25s; }
+/* A project's name beside its dial. */
+.agent-floor-network-name { display: grid; gap: 1px; }
+.agent-floor-network-name > span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.agent-floor-network-name > b { font-size: 26px; font-weight: 300; line-height: 1.05; letter-spacing: -0.02em; }
+.agent-floor-network-name small { margin-left: 1px; font-size: 13px; font-weight: 400; color: var(--network-soft); }
+.agent-floor-network-name em { font-size: 11px; }
+.agent-floor-network[data-layout="narrow"] .agent-floor-network-name > span { max-width: 110px; font-size: 10px; letter-spacing: 0.06em; }
+.agent-floor-network[data-layout="narrow"] .agent-floor-network-name > b { font-size: 17px; }
+/* An agent that is out on the ring. */
+.agent-floor-network-who { padding: 1px 5px; border-radius: 4px; background: rgb(7 8 12 / 0.78); font-size: 12px; font-weight: 500; line-height: 15px; }
+.agent-floor-network-who[data-state="error"] { color: var(--network-red); }
+/* A task beside its dot, when its dial is up close. */
+.agent-floor-network-chip { max-width: 210px; overflow: hidden; text-overflow: ellipsis; padding: 2px 7px; border-radius: 4px; background: rgb(7 8 12 / 0.84); box-shadow: 0 0 0 1px var(--network-line); font-size: 11px; line-height: 14px; }
+/* The hours at the tip of a peak. */
+.agent-floor-network-tag { padding: 0 7px; border-radius: 10px; background: rgb(7 8 12 / 0.82); box-shadow: inset 0 0 0 1px currentColor; font-size: 12.5px; font-weight: 600; line-height: 20px; color: var(--network-amber); }
+.agent-floor-network-tag[data-kind="agent"] { color: var(--network-red); }
+.agent-floor-network-tip { width: max-content; max-width: 260px; padding: 10px 12px; border-radius: 8px; background: rgb(16 18 26 / 0.94); box-shadow: 0 0 0 1px var(--network-line), 0 12px 32px rgb(0 0 0 / 0.5); color: var(--network-soft); pointer-events: none; white-space: normal; }
+.agent-floor-network-tip > b { display: block; margin-top: 3px; font-size: 14px; font-weight: 500; color: var(--network-text); }
+.agent-floor-network-state { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.agent-floor-network-num { font-weight: 400; color: var(--network-soft); font-variant-numeric: tabular-nums; }
+.agent-floor-network-glyph { flex: none; width: 10px; height: 10px; color: var(--network-soft); }
+.agent-floor-network-glyph[data-kind="running"] { color: var(--network-text); }
+.agent-floor-network-glyph[data-kind="error"] { color: var(--network-red); }
+.agent-floor-network-glyph[data-kind="blocked"] { color: var(--network-amber); }
+.agent-floor-network-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--network-quiet); }
+/* The lists: the same data in words, tied to the picture. */
+.agent-floor-network-lists { display: flex; flex-direction: column; gap: 24px; padding: 20px 24px; }
+.agent-floor-network[data-layout="wide"] > aside { position: absolute; inset: 0 0 0 auto; width: var(--network-panel); overflow-y: auto; scrollbar-width: thin; background: linear-gradient(to right, transparent, rgb(7 8 12 / 0.96) 20px); }
+.agent-floor-network-lists h4 { margin-bottom: 8px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--network-quiet); }
+.agent-floor-network-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.agent-floor-network-counts b { display: block; font-size: 26px; font-weight: 300; line-height: 1.1; letter-spacing: -0.02em; }
+.agent-floor-network-counts span { font-size: 11px; color: var(--network-soft); }
+.agent-floor-network-counts [data-alert] b { color: var(--network-red); }
+.agent-floor-network-sum { margin-bottom: 10px; font-size: 16px; line-height: 1.35; color: var(--network-soft); }
+.agent-floor-network-sum b { color: var(--network-text); }
+.agent-floor-network-lists .agent-floor-network-go { width: 100%; margin-bottom: 8px; }
+.agent-floor-network-lists li { margin: 0 -10px; }
+/* A row is a button: under the pointer or the keyboard it lights its part of the picture; pressed, it keeps it lit. */
+.agent-floor-network-row { display: block; width: 100%; padding: 7px 10px; border-radius: 6px; text-align: left; transition: background 0.15s; }
+.agent-floor-network-row:is(:hover, [data-lit]) { background: rgb(255 255 255 / 0.06); }
+.agent-floor-network-row[aria-pressed="true"] { background: rgb(255 255 255 / 0.09); box-shadow: inset 2px 0 0 var(--network-text); }
+.agent-floor-network-row[data-eased] { opacity: 0.62; }
+.agent-floor-network-line { display: flex; align-items: center; gap: 8px; color: var(--network-soft); }
+.agent-floor-network-line b { font-weight: 500; color: var(--network-text); }
+.agent-floor-network-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--network-text); }
+.agent-floor-network-sub { display: block; margin-top: 1px; padding-left: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--network-soft); }
+.agent-floor-network-bar { display: flex; gap: 2px; height: 4px; margin-top: 7px; overflow: hidden; border-radius: 2px; background: rgb(255 255 255 / 0.07); }
+.agent-floor-network-nothing { padding: 7px 10px; color: var(--network-quiet); }
+.agent-floor-network-lists > .agent-floor-network-nothing { padding: 0; }
+.agent-floor-network-go { padding: 9px 14px; border-radius: 7px; background: var(--network-text); color: var(--network-ink); font-weight: 600; text-align: center; }
+.agent-floor-network-go:hover { background: white; }
+.agent-floor-network-go:focus-visible { box-shadow: 0 0 0 2px var(--network-ink), 0 0 0 4px var(--network-text); }
+.agent-floor-network-act { padding: 3px 9px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--network-line); color: var(--network-soft); }
+.agent-floor-network-act:hover { color: var(--network-text); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28); }
+.agent-floor-network-more { padding: 7px 10px; border-radius: 6px; color: var(--network-soft); }
+.agent-floor-network-more:hover { color: var(--network-text); }
+/* What is held, with the ways on from it. */
+.agent-floor-network-held { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 4px 4px 4px 12px; border-radius: 8px; background: rgb(16 18 26 / 0.94); box-shadow: 0 0 0 1px var(--network-line); }
+.agent-floor-network-held > b { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-floor-network-held > :is(a, button) { flex: none; }
+/* The card beside a peak. */
+.agent-floor-network-card { outline: none; display: grid; gap: 12px; padding: 14px 20px 20px; background: rgb(15 17 24 / 0.92); }
+.agent-floor-network[data-layout="wide"] .agent-floor-network-card { position: absolute; top: 50%; right: calc(var(--network-panel) + 12px); width: var(--network-card); max-height: calc(100% - 24px); overflow-y: auto; transform: translateY(-50%); border-radius: 12px; box-shadow: 0 0 0 1px var(--network-line), 0 24px 60px rgb(0 0 0 / 0.55); animation: agent-floor-network-come 0.5s 0.35s both; }
+@keyframes agent-floor-network-come { from { opacity: 0; transform: translate(16px, -50%); } }
+.agent-floor-network-card > .agent-floor-network-line:first-child { margin-right: -10px; }
+.agent-floor-network-card > .agent-floor-network-line:first-child > span { font-weight: 400; color: var(--network-soft); }
+.agent-floor-network-card h4 { font-size: 19px; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.agent-floor-network-card h4 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.agent-floor-network-card ul { display: grid; gap: 7px; padding: 10px 0; border-block: 1px solid var(--network-line); color: var(--network-soft); }
+.agent-floor-network-reason { max-height: 80px; overflow-y: auto; overflow-wrap: anywhere; color: var(--network-soft); }
+.agent-floor-network-big { display: flex; align-items: baseline; gap: 9px; font-size: 14px; color: var(--network-soft); }
+.agent-floor-network-big b { font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: -0.03em; color: var(--network-text); }
+.agent-floor-network-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.agent-floor-network-acts .agent-floor-network-go { flex: 1 1 100%; padding: 11px 14px; font-size: 14px; }
+.agent-floor-network-acts .agent-floor-network-act { flex: 1; padding: 8px 10px; }
+/* The key, in the picture's own corner. */
+.agent-floor-network-key { display: grid; gap: 8px; padding: 12px 20px 16px; font-size: 12px; color: var(--network-soft); }
+.agent-floor-network[data-layout="wide"] .agent-floor-network-key { position: absolute; bottom: 6px; left: 10px; max-width: calc(100% - var(--network-panel) - 20px); padding: 8px 10px; border-radius: 8px; pointer-events: none; transition: background 0.3s, opacity 0.3s; }
+/* Zoomed in, the picture runs under the key, which then takes a ground of its own. */
+.agent-floor-network[data-layout="wide"] .agent-floor-network-key[data-grounded="true"] { background: rgb(7 8 12 / 0.9); }
+.agent-floor-network[data-touring][data-layout="wide"] .agent-floor-network-key { visibility: hidden; opacity: 0; }
+.agent-floor-network-key > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px; }
+.agent-floor-network-key div > b { min-width: 46px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--network-quiet); }
+.agent-floor-network-key span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.agent-floor-network-key span[data-wrap] { white-space: normal; }
+.agent-floor-network-key svg { flex: none; }
+.agent-floor-network-key [data-tone="amber"] { color: var(--network-amber); }
+.agent-floor-network-key [data-tone="text"] { color: var(--network-text); }
+.agent-floor-network-key button { pointer-events: auto; }
+.agent-floor-network-key p { color: var(--network-quiet); }
+@media (prefers-reduced-motion: reduce) {
+  .agent-floor-network * { transition: none !important; animation: none !important; }
+}
 /* ── Unblock map: the blocked tasks and what holds them up ─────────────────
    Columns from left to right: a task stands one column after its blockers.
    UnblockCascadeMap.tsx places every task (--node-x, --node-y) and draws the

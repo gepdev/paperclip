@@ -461,11 +461,12 @@ export function Dashboard() {
 
           <SmokeLabDashboardCard companyId={selectedCompanyId!} />
 
-          <div className="grid gap-4 xl:grid-cols-5">
-            <div className="min-w-0 xl:col-span-3">
+          {/* The network view of the floor has its own lists beside the picture: it takes the whole row. */}
+          <div className="group/floor grid gap-4 xl:grid-cols-5">
+            <div className="min-w-0 xl:col-span-3 xl:has-data-[floor-view=network]:col-span-5">
               <AgentFloor agents={agents} liveRuns={liveRuns} issueTitles={issueTitles} companyId={selectedCompanyId} projects={projects} issues={issues} wakingAgents={unblockCascade.wakingAgents} />
             </div>
-            <div className="min-w-0 xl:col-span-2">
+            <div className="min-w-0 xl:col-span-2 xl:group-has-data-[floor-view=network]/floor:col-span-5">
               <ActiveProjectsPanel projects={projects} issues={issues} liveIssueIds={liveIssueIds} />
             </div>
           </div>

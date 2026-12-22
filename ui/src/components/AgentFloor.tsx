@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Box, Orbit } from "lucide-react";
+import { Box, Orbit, Waypoints } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AGENT_ROLE_LABELS, type Agent, type CharacterState, type Issue, type Project } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
@@ -102,24 +102,27 @@ const stateLabel: Record<AgentFloorState, string> = { running: "Running", error:
 
 export type FloorRun = AgentFloorRun | LiveRunForIssue;
 const isLiveRun = (run: FloorRun | undefined): run is LiveRunForIssue => !!run && typeof run.id === "string" && "agentName" in run;
-type FloorIssue = Pick<Issue, "id" | "projectId" | "status" | "updatedAt" | "assigneeAgentId">;
+export type FloorIssue = Pick<Issue, "id" | "projectId" | "status" | "updatedAt" | "assigneeAgentId"> & Partial<Pick<Issue, "identifier" | "title" | "assigneeUserId">>;
 type FloorTower = AgentFloorTower<ActiveProjectRow>;
 /** A task on its way: to the agent that takes it over, or to its project when the run that worked on it ends. */
 export type FloorToken = { key: string; fromAgentId: string; toAgentId?: string; toProjectId?: string };
 
-// The floor has two views of the same agents: the isometric floor, and an orbit drawn with WebGL
-// (see AgentFloorOrbit.tsx), loaded when it is first shown. The choice is the person's and is kept.
+// The floor has three views of the same agents: the isometric floor, and two drawn with WebGL, each loaded when it
+// is first shown: an orbit (AgentFloorOrbit.tsx) and a network (AgentFloorNetwork.tsx). The choice is the person's and is kept.
 const AgentFloorOrbit = lazy(() => import("./AgentFloorOrbit"));
+const AgentFloorNetwork = lazy(() => import("./AgentFloorNetwork"));
 const VIEW_STORAGE_KEY = "paperclip.agentFloorView";
 const FLOOR_VIEWS = [
   { value: "floor", label: "Floor", icon: Box },
   { value: "orbit", label: "Orbit", icon: Orbit },
+  { value: "network", label: "Network", icon: Waypoints },
 ] as const;
 type FloorView = (typeof FLOOR_VIEWS)[number]["value"];
 
 function storedFloorView(): FloorView {
   try {
-    return window.localStorage.getItem(VIEW_STORAGE_KEY) === "orbit" ? "orbit" : "floor";
+    const stored = window.localStorage.getItem(VIEW_STORAGE_KEY);
+    return FLOOR_VIEWS.find((view) => view.value === stored)?.value ?? "floor";
   } catch {
     return "floor";
   }
@@ -367,7 +370,7 @@ function FloorProjectTower({ tower, centre, full, done, teamSize, focus, tooltip
  * with lights running along its lines: decoration, read by nobody. Built from
  * CSS 3D transforms on plain elements, so every pad and tower stays a control
  * the keyboard can reach. A switch in the header shows the same agents as an
- * orbit instead (see AgentFloorOrbit.tsx).
+ * orbit or as a network instead (see AgentFloorOrbit.tsx and AgentFloorNetwork.tsx).
  */
 export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects, issues, wakingAgents }: {
   agents: readonly Agent[] | undefined;
@@ -406,8 +409,12 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
   const [roleFocus, setRoleFocus] = useState<string | null>(null);
   const [view, setView] = useState<FloorView>(storedFloorView);
   // A browser without WebGL 2 keeps the floor, whatever was chosen.
-  const [orbitUnavailable, setOrbitUnavailable] = useState(false);
-  const showOrbit = view === "orbit" && !orbitUnavailable;
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
+  // The network needs the company, its projects and its tasks: a floor without them does not offer it.
+  const networkReady = !!companyId && !!projects && !!issues;
+  const views = FLOOR_VIEWS.filter((entry) => entry.value !== "network" || networkReady);
+  const shownView: FloorView = webglUnavailable || !views.some((entry) => entry.value === view) ? "floor" : view;
+  const showOrbit = shownView === "orbit";
   const chooseView = (next: FloorView) => {
     setView(next);
     try {
@@ -461,7 +468,7 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
     observer.observe(frame);
     setFrameWidth(frame.clientWidth);
     return () => observer.disconnect();
-  }, [showOrbit]);
+  }, [shownView]);
 
   if (layout.pads.length === 0) return null;
 
@@ -559,18 +566,18 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
   });
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-floor-view={shownView}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="flex items-center gap-3">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Agent floor</h3>
           <div role="group" aria-label="View of the agent floor" className="agent-floor-views">
-            {FLOOR_VIEWS.map(({ value, label, icon: Icon }) => (
+            {views.map(({ value, label, icon: Icon }) => (
               <button
                 key={value}
                 type="button"
-                aria-pressed={(value === "orbit") === showOrbit}
-                disabled={value === "orbit" && orbitUnavailable}
-                title={value === "orbit" && orbitUnavailable ? "This browser cannot draw the orbit: it has no WebGL 2" : undefined}
+                aria-pressed={value === shownView}
+                disabled={value !== "floor" && webglUnavailable}
+                title={value !== "floor" && webglUnavailable ? `This browser cannot draw the ${value}: it has no WebGL 2` : undefined}
                 onClick={() => chooseView(value)}
               >
                 <Icon aria-hidden="true" />
@@ -604,7 +611,20 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
             focus={focus}
             onFocus={setFocus}
             peekOf={peekOf}
-            onUnavailable={() => setOrbitUnavailable(true)}
+            onUnavailable={() => setWebglUnavailable(true)}
+          />
+        </Suspense>
+      ) : shownView === "network" ? (
+        <Suspense fallback={<div className="agent-floor-network agent-floor-network-loading" />}>
+          <AgentFloorNetwork
+            key={companyId}
+            companyId={companyId!}
+            agents={agents ?? []}
+            issues={issues!}
+            projects={projects!}
+            liveRuns={liveRuns ?? []}
+            peekOf={(agentId) => { const pad = layout.pads.find((entry) => entry.agent.id === agentId); return pad && peekOf(pad); }}
+            onUnavailable={() => setWebglUnavailable(true)}
           />
         </Suspense>
       ) : (
@@ -776,6 +796,9 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
       </>
       )}
       {companyId && isLiveRun(peekRun) ? <AgentFloorPeek companyId={companyId} run={peekRun} onClose={() => setPeekRunId(null)} /> : null}
+      {/* The network explains its own marks. */}
+      {shownView === "network" ? null : (
+      <>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-(length:--text-nano) text-muted-foreground">
         {counts.map((entry) => (
           <span key={entry.state} className="flex items-center gap-1">
@@ -816,6 +839,8 @@ export function AgentFloor({ agents, liveRuns, issueTitles, companyId, projects,
           ))}
         </div>
       ) : null}
+      </>
+      )}
       </Card>
     </div>
   );

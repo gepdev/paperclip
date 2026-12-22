@@ -19,6 +19,12 @@ export interface UnblockCascade {
   isError: boolean;
 }
 
+/** The blocked tasks with what each waits for. The unblock map and the agent floor's network share this one read. */
+export const blockedWithBlockersQuery = (companyId: string) => ({
+  queryKey: [...queryKeys.issues.list(companyId), "blocked-with-blockers"],
+  queryFn: () => issuesApi.list(companyId, { status: "blocked", includeBlockedBy: true }),
+});
+
 const NONE: ReadonlyMap<string, number> = new Map();
 
 /**
@@ -29,8 +35,7 @@ const NONE: ReadonlyMap<string, number> = new Map();
  */
 export function useUnblockCascade(companyId: string | null | undefined, enabled = true): UnblockCascade {
   const query = useQuery({
-    queryKey: [...queryKeys.issues.list(companyId!), "blocked-with-blockers"],
-    queryFn: () => issuesApi.list(companyId!, { status: "blocked", includeBlockedBy: true }),
+    ...blockedWithBlockersQuery(companyId!),
     enabled: enabled && !!companyId,
   });
   const current = useMemo(() => (query.data ? buildBlockerMap(query.data) : null), [query.data]);
